@@ -127,7 +127,7 @@ function parseNumber(value: string | undefined, fallback: number): number {
 const opacity = (value: string | undefined) =>
   Math.min(1, Math.max(0, parseNumber(value, 1)));
 
-function parsePath(d: string): Segment[] {
+export function parsePath(d: string): Segment[] {
   const segments: Segment[] = [];
   const arity = { M: 2, L: 2, C: 6, Q: 4, Z: 0 };
   const tokens = d.match(/[A-Za-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);

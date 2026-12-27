@@ -1,4 +1,5 @@
 import { Resvg } from "@resvg/resvg-wasm";
+import { splitPaths } from "./split.ts";
 import type { Art } from "./types.ts";
 
 const UNSUPPORTED = /<(image|pattern|mask|filter)[\s/>]/;
@@ -51,6 +52,7 @@ export function loadArt(svg: string, idPrefix: string): Art {
       .replace(/href="#/g, `href="#${idPrefix}`);
 
   const moved = minX !== 0 || minY !== 0;
+  const paths = splitPaths(body);
   return {
     width,
     height,
@@ -62,7 +64,9 @@ export function loadArt(svg: string, idPrefix: string): Art {
     },
     defs: prefix(defs),
     body: prefix(
-      moved ? `<g transform="translate(${-minX} ${-minY})">${body}</g>` : body,
+      moved
+        ? `<g transform="translate(${-minX} ${-minY})">${paths}</g>`
+        : paths,
     ),
     hasGradient: GRADIENT.test(normalized),
   };
