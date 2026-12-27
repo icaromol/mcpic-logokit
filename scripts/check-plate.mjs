@@ -13,7 +13,8 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { tools } from "../dist/mcp.js";
 
 const stage = process.argv[2];
-if (!["cut", "all"].includes(stage)) throw new Error("stage: cut or all");
+if (!["cut", "all", "labels", "letters"].includes(stage))
+  throw new Error("stage: cut, all, labels or letters");
 const tool = tools.find((t) => t.name === "logokit_export");
 const out = mkdtempSync(join(tmpdir(), "plate-"));
 let failures = 0;
@@ -109,7 +110,7 @@ for (const [name, body] of Object.entries(cases)) {
       a.label === 255 && a.letter === 0 && a.counter === 255,
       JSON.stringify(a),
     );
-    if (stage !== "all") continue;
+    if (stage === "cut") continue;
     if (
       !existsSync(join(out, name, "icon", `${name}-icon-${scheme}-noplate.png`))
     ) {
@@ -204,6 +205,83 @@ if (await run("examen", examen)) {
   );
   if (stage === "all")
     report("examen has noplate files", files("examen").length > 0);
+}
+
+if (stage === "labels" || stage === "letters") {
+  // Real logos: a label is a simple solid shape of relevant size. Letters, mascots, arcs and dots are not.
+  const labels = [
+    "coca-cola.png",
+    "examen.png",
+    "aws-athena.svg",
+    "aws-config.svg",
+    "google-calendar.svg",
+    "jetbrains.svg",
+    "teamcity.svg",
+    "pandacss.svg",
+  ];
+  const others = [
+    "kapiert.png",
+    "pharmnet.png",
+    "fox.jpg",
+    "mascot.jpg",
+    "myvimu.png",
+    "spa.png",
+    "cloudstack.svg",
+    "octodns.svg",
+    "qwik.svg",
+    "breezecourier.png",
+  ];
+  for (const file of [...labels, ...others]) {
+    const name = `r-${file.replace(".", "-")}`;
+    if (!(await run(name, resolve(".ralph-input", file)))) continue;
+    const want = labels.includes(file);
+    const got = files(name).length > 0;
+    report(`${file}: ${want ? "has a label" : "has no label"}`, got === want);
+  }
+}
+
+if (stage === "letters") {
+  // One path, two white letters: one on the page, one in a hole of a green label.
+  const body =
+    path(rect(50, 10, 40, 80) + rect(60, 40, 20, 20), "#54672d") +
+    path(rect(10, 40, 20, 20) + rect(60, 40, 20, 20), "#ffffff");
+  if (await run("letters", svg("letters", body))) {
+    const light = await read("letters", "color-light", [10, 10, 80]);
+    const [onPage, onLabel] = [light.at([20, 50]), light.at([70, 50])];
+    report(
+      "color-light: the letter on the page is darkened",
+      onPage[0] < 80 && onPage[3] === 255,
+      onPage.join(),
+    );
+    report(
+      "color-light: the letter on the label stays white",
+      onLabel.join() === "255,255,255,255",
+      onLabel.join(),
+    );
+  }
+  const image = await loadImage(
+    readFileSync(
+      join(out, "r-examen-png", "icon", "r-examen-png-icon-color-light.png"),
+    ),
+  );
+  const canvas = createCanvas(image.width, image.height);
+  const context = canvas.getContext("2d");
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, image.width, image.height);
+  let white = 0;
+  for (let i = 0; i < data.length; i += 4)
+    if (
+      data[i] > 225 &&
+      data[i + 1] > 225 &&
+      data[i + 2] > 225 &&
+      data[i + 3] === 255
+    )
+      white++;
+  report(
+    "examen color-light: .ME stays white on the label",
+    white > 2000,
+    `${white} px`,
+  );
 }
 
 rmSync(out, { recursive: true, force: true });
