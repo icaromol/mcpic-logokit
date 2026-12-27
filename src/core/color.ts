@@ -1,0 +1,166 @@
+import { Resvg } from "@resvg/resvg-wasm";
+import { hasHoles, knockout } from "./knockout.ts";
+import { analyzeLayers, mapLayers } from "./layers.ts";
+import { type Art, DARK_BACKGROUND, type Scheme } from "./types.ts";
+
+const PAINT = /(\s(?:fill|stroke|stop-color)=")([^"]*)"/g;
+const GRADIENT =
+  /<(linearGradient|radialGradient)\b(?:[^>]*\/>|[\s\S]*?<\/\1>)/g;
+const MIN_CONTRAST = 3;
+// Chroma, not HSL saturation: saturation reads an off-white such as #eceef2 as coloured.
+const NEUTRAL_CHROMA = 0.1;
+const LIGHT_BACKGROUND = "#ffffff";
+const LIGHT_NEUTRAL = "#0f1115";
+const DETAIL_SIZE = 256;
+const DETAIL_STEP = 96;
+const DETAIL_SHARE = 0.002;
+
+type Rgb = [number, number, number];
+
+function parseHex(value: string): Rgb | undefined {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());
+  const hex = m?.[1];
+  if (!hex) return undefined;
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+  return [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16)) as Rgb;
+}
+
+const toHex = ([r, g, b]: Rgb) =>
+  `#${[r, g, b].map((c) => Math.round(c).toString(16).padStart(2, "0")).join("")}`;
+
+function luminance([r, g, b]: Rgb): number {
+  const [lr = 0, lg = 0, lb = 0] = [r, g, b].map((v) => {
+    const c = v / 255;
+    return c <= 0.040_45 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+}
+
+export function contrast(a: string, b: string): number {
+  const [high, low] = [a, b]
+    .map((c) => luminance(parseHex(c) ?? [0, 0, 0]))
+    .sort((x, y) => y - x) as [number, number];
+  return (high + 0.05) / (low + 0.05);
+}
+
+function toHsl([r, g, b]: Rgb): Rgb {
+  const [rn, gn, bn] = [r / 255, g / 255, b / 255] as Rgb;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h: number;
+  if (max === rn) h = ((gn - bn) / d + 6) % 6;
+  else if (max === gn) h = (bn - rn) / d + 2;
+  else h = (rn - gn) / d + 4;
+  return [h * 60, s, l];
+}
+
+function fromHsl([h, s, l]: Rgb): Rgb {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const sector = Math.floor(h / 60) % 6;
+  const [r, g, b] = (
+    [
+      [c, x, 0],
+      [x, c, 0],
+      [0, c, x],
+      [0, x, c],
+      [x, 0, c],
+      [c, 0, x],
+    ] as Rgb[]
+  )[sector] as Rgb;
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}
+
+function adjust(value: string, background: string, dark: boolean): string {
+  const rgb = parseHex(value);
+  if (!rgb || contrast(value, background) >= MIN_CONTRAST) return value;
+  const [h, s, l] = toHsl(rgb);
+  if ((Math.max(...rgb) - Math.min(...rgb)) / 255 < NEUTRAL_CHROMA)
+    return dark ? "#ffffff" : LIGHT_NEUTRAL;
+  const direction = dark ? 0.01 : -0.01;
+  for (let next = l + direction; next >= 0 && next <= 1; next += direction) {
+    const candidate = toHex(fromHsl([h, s, next]));
+    if (contrast(candidate, background) >= MIN_CONTRAST) return candidate;
+  }
+  return dark ? "#ffffff" : "#000000";
+}
+
+export function recolor(art: Art, scheme: Scheme): Art {
+  if (scheme === "white" || scheme === "black") {
+    const mono = scheme === "white" ? "#ffffff" : "#000000";
+    const paint = (s: string) =>
+      s.replace(PAINT, (_, head: string, value: string) =>
+        value === "none" ? `${head}none"` : `${head}${mono}"`,
+      );
+    const shape = hasHoles(art) ? knockout(art) : art;
+    return {
+      ...shape,
+      defs: paint(shape.defs.replace(GRADIENT, "")).trim(),
+      body: paint(shape.body),
+      hasGradient: false,
+    };
+  }
+
+  const dark = scheme !== "color-light";
+  const background = dark ? DARK_BACKGROUND : LIGHT_BACKGROUND;
+  const paint = (s: string) =>
+    s.replace(
+      PAINT,
+      (_, head: string, value: string) =>
+        `${head}${adjust(value, background, dark)}"`,
+    );
+  // Only what sits on the page is adjusted; a shape inside the logo keeps its own contrast.
+  const kept = analyzeLayers(art)
+    .filter((layer) => layer.keepsColor)
+    .map((layer) => layer.tag);
+  const defs = art.defs.replace(GRADIENT, (gradient) => {
+    const id = /\sid="([^"]*)"/.exec(gradient)?.[1];
+    return kept.some((tag) => tag.includes(`url(#${id})`))
+      ? gradient
+      : paint(gradient);
+  });
+  const body = mapLayers(art, (layer) =>
+    layer.keepsColor ? layer.tag : paint(layer.tag),
+  );
+  return { ...art, defs, body };
+}
+
+export function losesDetail(art: Art): boolean {
+  const defs = art.defs ? `<defs>${art.defs}</defs>` : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${art.width} ${art.height}">${defs}${art.body}</svg>`;
+  const resvg = new Resvg(svg, {
+    fitTo: {
+      mode: art.width >= art.height ? "width" : "height",
+      value: DETAIL_SIZE,
+    },
+  });
+  const image = resvg.render();
+  const { width, height } = image;
+  const data = image.pixels;
+  image.free();
+  resvg.free();
+
+  const opaque = (i: number) => (data[i * 4 + 3] ?? 0) >= 250;
+  const differs = (i: number, j: number) =>
+    [0, 1, 2].some(
+      (c) =>
+        Math.abs((data[i * 4 + c] ?? 0) - (data[j * 4 + c] ?? 0)) > DETAIL_STEP,
+    );
+  let pixels = 0;
+  let pairs = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!opaque(i)) continue;
+      pixels++;
+      if (x + 1 < width && opaque(i + 1) && differs(i, i + 1)) pairs++;
+      if (y + 1 < height && opaque(i + width) && differs(i, i + width)) pairs++;
+    }
+  }
+  return pairs > pixels * DETAIL_SHARE;
+}

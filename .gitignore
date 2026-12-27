@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-page/
+coverage/
+test-results/
+*.tsbuildinfo
+.local/
+.env
+.env.*
+!.env.example
+*Zone.Identifier
+.claude/settings.local.json
+out/
+.local/
+.ralph-input/

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "extends": ["@mcpic/config/biome"],
+  "files": {
+    "includes": [
+      "!.claude",
+      "!fixtures",
+      "!.ralph-input",
+      "!docs",
+      "!.github",
+      "!.vscode",
+      "!release-please-config.json",
+      "!.release-please-manifest.json",
+      "!.mcp.json"
+    ]
+  }
+}

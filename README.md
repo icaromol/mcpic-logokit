@@ -1,0 +1,55 @@
+# mcpic-logokit
+
+Brand kit from an icon and a wordmark, offline: SVG, PNG, WebP, vector PDF, favicon, app icons and a social preview.
+
+[![npm](https://img.shields.io/npm/v/@mcpic/logokit)](https://www.npmjs.com/package/@mcpic/logokit)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+![Node](https://img.shields.io/badge/node-%3E%3D24-brightgreen)
+
+```sh
+npm install @mcpic/logokit
+```
+
+![Kit of the mcpic logo: three layouts in five colour schemes](https://raw.githubusercontent.com/icaromol/mcpic-logokit/main/docs/images/kit.png)
+
+## MCP tool: `logokit_export`
+
+Exported from `@mcpic/logokit/mcp` as `tools`, for an MCP server to register.
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `icon_path` | yes | Absolute path to an SVG, PNG or JPEG |
+| `wordmark_path` | no | The same, for the name in outlines. Without it only the icon layout is made |
+| `output_dir` | yes | Absolute path. Nothing is overwritten |
+| `name` | no | Kit name, defaults to the icon file name. Letters, digits, `.`, `_`, `-` |
+| `remove_background` | no | Default `true`. When `false`, opaque images are refused |
+
+It writes `<output_dir>/<name>/` and `<name>.zip`:
+
+- layouts `icon`, `wordmark`, `horizontal`, `stacked`
+- schemes `color-on-dark`, `color-dark`, `color-light`, `white`, `black`
+- each as `.svg`, `.png`, `.webp` and `.pdf`
+- `favicon.ico`, `icons/icon-{180,192,400,512}.png`, `social-preview.png` (1280x640)
+
+## Version 0.1: known limits
+
+SVG is the supported input. **PNG and JPEG are experimental.**
+
+- **Speed:** SVG takes seconds. Traced images usually take seconds too, but some take several minutes (worst measured: 6.5 min). This is the next thing to be worked on.
+- **Traced images** are reduced to at most 24 colours, so gradients become bands and fine detail can blur.
+- **Removed backgrounds:** every pixel of the background colour becomes transparent, including white inside the artwork. A dark frame around the image can be read as the background. Fading or busy backgrounds are refused.
+- **Refused in SVG:** live `<text>` (convert to outlines), masks, filters, images and patterns.
+- **Gradients:** colour PDFs are skipped.
+- **White and black:** inner shapes are cut out and traced again; check the warnings.
+
+## Offline
+
+Everything runs locally; no network access is needed to build a kit.
+
+## Contributing
+
+See [CONTRIBUTING](CONTRIBUTING.md), [SECURITY](SECURITY.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+[AGPL-3.0-or-later](LICENSE)

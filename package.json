@@ -1,0 +1,67 @@
+{
+  "name": "@mcpic/logokit",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/core.d.ts",
+      "default": "./dist/core.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp.d.ts",
+      "default": "./dist/mcp.js"
+    },
+    "./wasm": {
+      "types": "./dist/wasm.d.ts",
+      "default": "./dist/wasm.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "check": "biome check --error-on-warnings . && tsc --build",
+    "test": "vitest run --root .",
+    "build": "tsdown",
+    "prepack": "tsdown"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@mcpic/config": "github:icaromol/mcpic-kit#7ea0995b849baa43485ffa6c074c7b2d327f71b0&path:/packages/config",
+    "@napi-rs/canvas": "1.2.1",
+    "@types/node": "26.6.12",
+    "pdfjs-dist": "6.5.438",
+    "tsdown": "0.23.10",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@jsquash/webp": "1.5.0",
+    "@mcpic/svgify": "1.5.1",
+    "@resvg/resvg-wasm": "2.6.2",
+    "fflate": "0.8.4"
+  },
+  "description": "Brand kit (SVG, PNG, WebP, PDF, favicon) from an icon and a wordmark, offline: engine and the logokit_export MCP tool",
+  "keywords": [
+    "logo",
+    "brand-kit",
+    "favicon",
+    "svg",
+    "pdf",
+    "mcp",
+    "offline"
+  ],
+  "homepage": "https://github.com/icaromol/mcpic-logokit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/icaromol/mcpic-logokit.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
