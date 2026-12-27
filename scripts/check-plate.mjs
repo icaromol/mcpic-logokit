@@ -55,22 +55,41 @@ const cases = {
 // Positions in picture coordinates.
 const POINTS = { label: [20, 20], letter: [35, 50], counter: [50, 45] };
 
-async function alpha(name, scheme, [x, y]) {
-  const file = join(out, name, "icon", `${name}-icon-${scheme}`);
-  const image = await loadImage(readFileSync(`${file}.png`));
-  const [vx, vy, vw, vh] = /viewBox="([^"]*)"/
-    .exec(readFileSync(`${file}.svg`, "utf8"))[1]
-    .split(" ")
-    .map(Number);
+// Pixel at a picture position. `box` is what the variant draws, in picture coordinates: it is located from the
+// painted pixels, so padding and trace units do not matter.
+async function read(name, scheme, box) {
+  const image = await loadImage(
+    readFileSync(join(out, name, "icon", `${name}-icon-${scheme}.png`)),
+  );
   const canvas = createCanvas(image.width, image.height);
   const context = canvas.getContext("2d");
   context.drawImage(image, 0, 0);
-  // The icon layout centres the painted box (10..90) on the canvas.
-  const pad = (vw - 80) / 2;
-  const px = Math.floor(((x - 10 + pad - vx) / vw) * image.width);
-  const py = Math.floor(((y - 10 + pad - vy) / vh) * image.height);
-  return [...context.getImageData(px, py, 1, 1).data];
+  const { data } = context.getImageData(0, 0, image.width, image.height);
+  let [x0, y0, x1, y1, painted] = [image.width, image.height, 0, 0, 0];
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 128) continue;
+    const x = (i >> 2) % image.width;
+    const y = Math.floor((i >> 2) / image.width);
+    [x0, y0, x1, y1, painted] = [
+      Math.min(x0, x),
+      Math.min(y0, y),
+      Math.max(x1, x + 1),
+      Math.max(y1, y + 1),
+      painted + 1,
+    ];
+  }
+  const at = ([x, y]) => [
+    ...context.getImageData(
+      Math.floor(x0 + ((x - box[0]) / box[2]) * (x1 - x0)),
+      Math.floor(y0 + ((y - box[0]) / box[2]) * (y1 - y0)),
+      1,
+      1,
+    ).data,
+  ];
+  return { at, filled: painted / ((x1 - x0) * (y1 - y0)) };
 }
+const LABEL = [10, 10, 80];
+const LETTER = [30, 30, 40];
 
 const run = async (name, icon) => {
   const result = await tool.run({ icon_path: icon, output_dir: out, name });
@@ -81,31 +100,36 @@ const run = async (name, icon) => {
 for (const [name, body] of Object.entries(cases)) {
   if (!(await run(name, svg(name, body)))) continue;
   for (const scheme of ["white", "black"]) {
-    const a = {};
-    for (const [k, p] of Object.entries(POINTS))
-      a[k] = (await alpha(name, scheme, p))[3];
+    const plate = await read(name, scheme, LABEL);
+    const a = Object.fromEntries(
+      Object.entries(POINTS).map(([k, p]) => [k, plate.at(p)[3]]),
+    );
     report(
       `${name} ${scheme}: label stays, letter is cut out`,
       a.label === 255 && a.letter === 0 && a.counter === 255,
       JSON.stringify(a),
     );
     if (stage !== "all") continue;
-    const file = join(out, name, "icon", `${name}-icon-${scheme}-noplate.png`);
-    if (!existsSync(file)) {
+    if (
+      !existsSync(join(out, name, "icon", `${name}-icon-${scheme}-noplate.png`))
+    ) {
       report(`${name} ${scheme}-noplate exists`, false);
       continue;
     }
-    const b = {};
-    for (const [k, p] of Object.entries(POINTS))
-      b[k] = (await alpha(name, `${scheme}-noplate`, p))[3];
+    const bare = await read(name, `${scheme}-noplate`, LETTER);
+    const [letter, counter] = [
+      bare.at(POINTS.letter)[3],
+      bare.at(POINTS.counter)[3],
+    ];
+    // Only the frame-shaped letter is left: it fills 3/4 of its box.
     report(
       `${name} ${scheme}-noplate: label gone, letter stays`,
-      b.label === 0 && b.letter === 255 && b.counter === 0,
-      JSON.stringify(b),
+      letter === 255 && counter === 0 && Math.abs(bare.filled - 0.75) < 0.03,
+      JSON.stringify({ letter, counter, filled: bare.filled.toFixed(2) }),
     );
   }
   // White content inside a label keeps its colour on a light page.
-  const light = await alpha(name, "color-light", POINTS.letter);
+  const light = (await read(name, "color-light", LABEL)).at(POINTS.letter);
   report(
     `${name} color-light: the letter stays white`,
     light.join() === "255,255,255,255",
