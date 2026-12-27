@@ -46,7 +46,7 @@ export function knockout(art: Art): Art {
       (premultiplied[i + 3] ?? 0) - (premultiplied[i] ?? 0),
     );
   }
-  const cut = loadArt(traceRgba(ink, width, height), "k-");
+  const cut = loadArt(traceRgba(ink, width, height, "balanced"), "k-");
   cache.set(art, cut);
   return cut;
 }

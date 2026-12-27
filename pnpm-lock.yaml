@@ -170,8 +170,8 @@ importers:
         specifier: 1.5.0
         version: 1.5.0
       '@mcpic/svgify':
-        specifier: 1.5.1
-        version: 1.5.1
+        specifier: 1.6.0
+        version: 1.6.0
       '@resvg/resvg-wasm':
         specifier: 2.6.2
         version: 2.6.2
@@ -298,8 +298,8 @@ packages:
       tsdown: 0.23.10
       typescript: 7.0.2
 
-  '@mcpic/svgify@1.5.1':
-    resolution: {integrity: sha512-nCdzulOC05QLddQbp4ztDiBi3dn7Ni+KlkcaUev+W33hnhb3j56PPmK2PEzxtOOAZyi6pWTxc6B629T3OgdWqQ==}
+  '@mcpic/svgify@1.6.0':
+    resolution: {integrity: sha512-q8J82BjIffnE+9ai7T1PlXsBQdu0AxNoJHPTRCGHWj5P4BD7za89OdGfW7b5v4iNq5KrEZm0OK6pivYq3q1GGw==}
     engines: {node: '>=24'}
     peerDependencies:
       react: ^19.3.1
@@ -1125,7 +1125,7 @@ snapshots:
       tsdown: 0.23.10(typescript@7.0.2)
       typescript: 7.0.2
 
-  '@mcpic/svgify@1.5.1': {}
+  '@mcpic/svgify@1.6.0': {}
 
   '@napi-rs/canvas-android-arm64@1.2.1':
     optional: true
