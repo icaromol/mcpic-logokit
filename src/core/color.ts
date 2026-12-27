@@ -1,6 +1,6 @@
 import { Resvg } from "@resvg/resvg-wasm";
 import { hasHoles, knockout } from "./knockout.ts";
-import { analyzeLayers, mapLayers } from "./layers.ts";
+import { analyze, mapLayers } from "./layers.ts";
 import { type Art, DARK_BACKGROUND, type Scheme } from "./types.ts";
 
 const PAINT = /(\s(?:fill|stroke|stop-color)=")([^"]*)"/g;
@@ -115,8 +115,8 @@ export function recolor(art: Art, scheme: Scheme): Art {
         `${head}${adjust(value, background, dark)}"`,
     );
   // Only what sits on the page is adjusted; a shape inside the logo keeps its own contrast.
-  const kept = analyzeLayers(art)
-    .filter((layer) => layer.keepsColor)
+  const kept = analyze(art)
+    .layers.filter((layer) => layer.keepsColor)
     .map((layer) => layer.tag);
   const defs = art.defs.replace(GRADIENT, (gradient) => {
     const id = /\sid="([^"]*)"/.exec(gradient)?.[1];
