@@ -1,4 +1,4 @@
-import { lstat, mkdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import { zipSync } from "fflate";
 import { buildKit } from "../core/kit.ts";
@@ -18,6 +18,18 @@ const exists = (path: string) =>
     () => true,
     () => false,
   );
+
+// Records the file as ours only after the exclusive creation, so a failed or
+// partial write is cleaned up and someone else's file never is.
+async function createFile(path: string, data: Uint8Array, created: string[]) {
+  const handle = await open(path, "wx");
+  created.push(path);
+  try {
+    await handle.writeFile(data);
+  } finally {
+    await handle.close();
+  }
+}
 
 function stringArg(
   args: Record<string, unknown>,
@@ -83,20 +95,31 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
       Object.fromEntries(kit.files.map((f) => [`${name}/${f.path}`, f.data])),
     );
 
-    let created: string | undefined;
-    let zipWritten = false;
+    const files: string[] = [];
+    const folders = new Set<string>();
     try {
-      created = await mkdir(kitDir, { recursive: true });
+      await mkdir(outputDir, { recursive: true });
+      // Not recursive: fails if another call created the folder first.
+      await mkdir(kitDir);
+      folders.add(kitDir);
       for (const file of kit.files) {
         const target = join(kitDir, file.path);
+        for (let d = dirname(target); d !== kitDir; d = dirname(d)) {
+          folders.add(d);
+        }
         await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, file.data, { flag: "wx" });
+        await createFile(target, file.data, files);
       }
-      zipWritten = true;
-      await writeFile(zipPath, zip, { flag: "wx" });
+      await createFile(zipPath, zip, files);
     } catch (error) {
-      if (created) await rm(created, { recursive: true, force: true });
-      if (zipWritten) await rm(zipPath, { force: true });
+      for (const path of files) {
+        await rm(path, { force: true }).catch(() => {});
+      }
+      // Deepest first. rmdir keeps any folder that holds someone else's file,
+      // and output_dir is never removed: it may be shared.
+      for (const path of [...folders].sort((a, b) => b.length - a.length)) {
+        await rmdir(path).catch(() => {});
+      }
       throw error;
     }
 
