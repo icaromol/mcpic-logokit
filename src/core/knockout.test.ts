@@ -76,6 +76,38 @@ test("the noplate version is centred and padded by what it draws", () => {
   expect(height).toBe(width);
 });
 
+test("the noplate version inverts only inside a plate", () => {
+  const label = '<rect x="5" y="10" width="60" height="80" fill="#cc0000"/>';
+  const letter = '<rect x="25" y="40" width="20" height="20" fill="#ffffff"/>';
+  const bar =
+    '<path d="M70 10h25v20h-15v40h15v20h-25Z" fill="#00aa00"/><rect x="72" y="12" width="18" height="15" fill="#ffffff"/>';
+  const { svg, width, height } = compose(
+    "icon",
+    "white-noplate",
+    "t",
+    art(label + letter + bar),
+  );
+  const { pixels } = new Resvg(svg).render();
+  let drawn = 0;
+  let [x0, y0, x1, y1] = [width, height, 0, 0];
+  for (let i = 3; i < pixels.length; i += 4) {
+    if ((pixels[i] ?? 0) < 128) continue;
+    drawn++;
+    const x = (i >> 2) % width;
+    const y = Math.floor((i >> 2) / width);
+    [x0, y0, x1, y1] = [
+      Math.min(x0, x),
+      Math.min(y0, y),
+      Math.max(x1, x + 1),
+      Math.max(y1, y + 1),
+    ];
+  }
+  // The letter (400) and the whole open bar (1400, its white mark is not cut) in a 70 x 80 box.
+  expect(Math.abs(drawn / ((x1 - x0) * (y1 - y0)) - 1800 / 5600)).toBeLessThan(
+    0.015,
+  );
+});
+
 test("the kit has the noplate versions only when there is a plate", async () => {
   const names = async (shapes: string) =>
     (await buildKit({ name: "t", icon: svg(shapes) })).files

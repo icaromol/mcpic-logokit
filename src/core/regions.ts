@@ -1,8 +1,13 @@
 const SOLID_ALPHA = 128;
 /** Colour distance past which two neighbouring pixels belong to different regions. */
 const REGION_STEP = 60;
-/** Share of an island that must lie at depth 1 or more for it to count as a plate. */
-const PLATE_SHARE = 0.03;
+/** A plate's silhouette (holes filled) must fill this much of its convex hull: a circle, box, shield or tag. */
+const PLATE_SOLIDITY = 0.9;
+/** ...and this much of the painted bounding box: letter bowls and dots are too small. */
+const PLATE_EXTENT = 0.1;
+/** Share of the silhouette covered by other-coloured content: meaningful, but not nearly all of it. */
+const CONTENT_MIN = 0.06;
+const CONTENT_MAX = 0.8;
 
 const FOUR = [
   [1, 0],
@@ -15,14 +20,16 @@ const EIGHT = [...FOUR, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 export type Regions = {
   /** Per pixel: how many different-coloured regions lie between it and the outside. */
   depth: Uint8Array;
-  /** 1 where the pixel is part of a plate: an island that carries content. */
+  /** 1 inside the silhouette of a plate, content included. */
   plate: Uint8Array;
 };
 
 /**
  * Nesting of the colour regions of a rendered picture. `pixels` is RGBA as resvg renders it, premultiplied.
  * Depth 0 touches transparency or the canvas edge; crossing into a clearly different colour goes one deeper.
- * An island (connected opaque pixels) whose deeper part is under 3% of it carries no content: all depth 0.
+ * A colour region is a plate when its silhouette (holes filled) is a simple solid shape, takes a relevant share of
+ * the painted bounding box and encloses a meaningful but not overwhelming share of other-coloured content.
+ * Islands (connected opaque pixels) without a plate are all depth 0.
  */
 export function findRegions(
   pixels: Uint8Array,
@@ -180,23 +187,147 @@ export function findRegions(
   }
 
   const depth = new Uint8Array(size);
-  const deep = new Array<number>(islandSize.length).fill(0);
   for (let p = 0; p < size; p++) {
     const r = label[p] ?? -1;
-    const d = r >= 0 ? Math.min(255, Math.max(0, level[r] ?? 0)) : 0;
-    depth[p] = d;
-    if (d > 0) deep[island[p] ?? 0] = (deep[island[p] ?? 0] ?? 0) + 1;
+    depth[p] = r >= 0 ? Math.min(255, Math.max(0, level[r] ?? 0)) : 0;
   }
 
-  const plates = islandSize.map(
-    (count, id) =>
-      (deep[id] ?? 0) >= count * PLATE_SHARE && (deep[id] ?? 0) > 0,
-  );
   const plate = new Uint8Array(size);
+  const plated = new Uint8Array(islandSize.length);
+  let painted = [width, height, -1, -1];
+  const box = Array.from({ length: regions }, () => [width, height, -1, -1]);
+  const area = new Int32Array(regions);
+  for (let p = 0; p < size; p++) {
+    if (!solid[p]) continue;
+    const x = p % width;
+    const y = (p - x) / width;
+    painted = [
+      Math.min(painted[0] ?? 0, x),
+      Math.min(painted[1] ?? 0, y),
+      Math.max(painted[2] ?? 0, x),
+      Math.max(painted[3] ?? 0, y),
+    ];
+    const r = label[p] ?? -1;
+    const b = box[r];
+    if (!b) continue;
+    area[r] = (area[r] ?? 0) + 1;
+    b[0] = Math.min(b[0] ?? 0, x);
+    b[1] = Math.min(b[1] ?? 0, y);
+    b[2] = Math.max(b[2] ?? 0, x);
+    b[3] = Math.max(b[3] ?? 0, y);
+  }
+  const paintedBox =
+    ((painted[2] ?? 0) - (painted[0] ?? 0) + 1) *
+    ((painted[3] ?? 0) - (painted[1] ?? 0) + 1);
+
+  for (let r = 0; r < regions; r++) {
+    const b = box[r] as number[];
+    if ((area[r] ?? 0) < paintedBox * PLATE_EXTENT * (1 - CONTENT_MAX))
+      continue;
+    const [x0, y0, x1, y1] = b as [number, number, number, number];
+    const w = x1 - x0 + 3;
+    const h = y1 - y0 + 3;
+    const cell = (i: number) => {
+      const x = (i % w) + x0 - 1;
+      const y = Math.floor(i / w) + y0 - 1;
+      return x < 0 || x >= width || y < 0 || y >= height ? -1 : y * width + x;
+    };
+    const reached = new Uint8Array(w * h);
+    const flood: number[] = [0];
+    reached[0] = 1;
+    while (flood.length > 0) {
+      const i = flood.pop() as number;
+      const cx = i % w;
+      const cy = (i - cx) / w;
+      for (const [dx, dy] of FOUR) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        const j = ny * w + nx;
+        if (reached[j]) continue;
+        const q = cell(j);
+        if (q >= 0 && label[q] === r) continue;
+        reached[j] = 1;
+        flood.push(j);
+      }
+    }
+    let silhouette = 0;
+    let content = 0;
+    const left = new Array<number>(h).fill(w);
+    const right = new Array<number>(h).fill(-1);
+    for (let i = 0; i < w * h; i++) {
+      if (reached[i]) continue;
+      silhouette++;
+      const q = cell(i);
+      if (q >= 0 && solid[q] && label[q] !== r) content++;
+      const cx = i % w;
+      const cy = (i - cx) / w;
+      left[cy] = Math.min(left[cy] ?? 0, cx);
+      right[cy] = Math.max(right[cy] ?? 0, cx);
+    }
+    const points: [number, number][] = [];
+    for (let y = 0; y < h; y++) {
+      if ((right[y] ?? -1) < 0) continue;
+      points.push([left[y] as number, y], [(right[y] as number) + 1, y]);
+      points.push(
+        [left[y] as number, y + 1],
+        [(right[y] as number) + 1, y + 1],
+      );
+    }
+    const hull = hullArea(points);
+    const solidity = silhouette / hull;
+    const extent = silhouette / paintedBox;
+    const share = content / silhouette;
+    if (
+      solidity < PLATE_SOLIDITY ||
+      extent < PLATE_EXTENT ||
+      share < CONTENT_MIN ||
+      share > CONTENT_MAX
+    )
+      continue;
+    for (let i = 0; i < w * h; i++) {
+      const q = cell(i);
+      if (reached[i] || q < 0) continue;
+      plate[q] = 1;
+      if (solid[q]) plated[island[q] ?? 0] = 1;
+    }
+  }
+
   for (let p = 0; p < size; p++) {
     const id = island[p] ?? -1;
-    if (id >= 0 && plates[id]) plate[p] = 1;
-    else depth[p] = 0;
+    if (id < 0 || !plated[id]) depth[p] = 0;
   }
   return { depth, plate };
+}
+
+/** Area of the convex hull of integer points (monotone chain). */
+function hullArea(points: [number, number][]): number {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: number[], a: number[], b: number[]) =>
+    ((a[0] ?? 0) - (o[0] ?? 0)) * ((b[1] ?? 0) - (o[1] ?? 0)) -
+    ((a[1] ?? 0) - (o[1] ?? 0)) * ((b[0] ?? 0) - (o[0] ?? 0));
+  const chain = (list: [number, number][]) => {
+    const out: [number, number][] = [];
+    for (const point of list) {
+      while (out.length >= 2) {
+        const [o, a] = [out[out.length - 2], out[out.length - 1]] as [
+          [number, number],
+          [number, number],
+        ];
+        if (cross(o, a, point) > 0) break;
+        out.pop();
+      }
+      out.push(point);
+    }
+    out.pop();
+    return out;
+  };
+  const hull = [...chain(sorted), ...chain(sorted.reverse())];
+  let twice = 0;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i] as [number, number];
+    const b = hull[(i + 1) % hull.length] as [number, number];
+    twice += a[0] * b[1] - b[0] * a[1];
+  }
+  return Math.abs(twice) / 2 || 1;
 }
