@@ -136,8 +136,8 @@ describe("readInput", () => {
       expect(input.removedBackground).toBe(false);
       expect(input.svg).not.toMatch(/opacity/i);
       expect(fills(input.svg)).toEqual(new Set(["#000000"]));
-      expect(input.svg).toMatch(
-        /x="49\.50"[^>]*width="50\.00"|d="M49\.50,-0\.50L49\.50,99\.50L99\.50,99\.50/,
+      expect(input.svg).toContain(
+        'd="M49.50,-0.50L49.50,99.50L99.50,99.50L99.50,-0.50L49.50,-0.50Z"',
       );
     });
   });
