@@ -3,7 +3,7 @@ import { beforeAll, expect, test } from "vitest";
 import { loadCodecs } from "../mcp/codecs.ts";
 import { compose } from "./compose.ts";
 import { buildKit } from "./kit.ts";
-import { hasHoles } from "./knockout.ts";
+import { bareIsGood, hasHoles } from "./knockout.ts";
 import { loadArt } from "./load.ts";
 import type { Scheme } from "./types.ts";
 
@@ -122,6 +122,34 @@ test("the kit has the noplate versions only when there is a plate", async () => 
     ),
   );
   expect(await names(disc)).toEqual([]);
+});
+
+test("the noplate versions are skipped when the content shatters", async () => {
+  const specks = Array.from(
+    { length: 42 },
+    (_, i) =>
+      `<rect x="${12 + (i % 7) * 11}" y="${14 + Math.floor(i / 7) * 12}" width="5" height="5" fill="#ffffff"/>`,
+  ).join("");
+  const shattered = art(disc + specks);
+  expect(hasHoles(shattered)).toBe(true);
+  expect(bareIsGood(shattered)).toBe(false);
+  expect(bareIsGood(art(disc + mark))).toBe(true);
+  const { files, warnings } = await buildKit({
+    name: "t",
+    icon: svg(disc + specks),
+  });
+  expect(files.some((f) => f.path.includes("noplate"))).toBe(false);
+  expect(files.some((f) => f.path.endsWith("t-icon-white.svg"))).toBe(true);
+  expect(warnings.join()).toContain("could not be separated");
+});
+
+test("white shapes that sit on no plate are darkened on a light page", () => {
+  const ring =
+    '<path fill="#ffffff" fill-rule="evenodd" d="M5 5h90v90h-90ZM15 15v70h70v-70Z"/>';
+  const inner = '<rect x="35" y="35" width="30" height="30" fill="#ffffff"/>';
+  expect(hasHoles(art(ring + inner))).toBe(false);
+  const { centre } = sample(ring + inner, "color-light");
+  expect(centre[0]).toBeLessThan(80);
 });
 
 test("a shape of the same colour on top is not a hole", () => {

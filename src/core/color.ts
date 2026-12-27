@@ -1,5 +1,5 @@
 import { Resvg } from "@resvg/resvg-wasm";
-import { hasHoles, knockout } from "./knockout.ts";
+import { bareIsGood, hasHoles, knockout } from "./knockout.ts";
 import { analyze, mapLayers } from "./layers.ts";
 import { type Art, DARK_BACKGROUND, type Scheme } from "./types.ts";
 
@@ -98,7 +98,7 @@ export function recolor(art: Art, scheme: Scheme): Art {
         value === "none" ? `${head}none"` : `${head}${mono}"`,
       );
     const shape = hasHoles(art)
-      ? knockout(art, scheme.endsWith("noplate"))
+      ? knockout(art, scheme.endsWith("noplate") && bareIsGood(art))
       : art;
     return {
       ...shape,

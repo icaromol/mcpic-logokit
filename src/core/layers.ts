@@ -66,7 +66,9 @@ export function analyze(art: Art): Analysis {
 
   const { pixels, width, height } = render(art, art.body);
   const { depth, plate } = findRegions(pixels, width, height);
+  const carries = depth.some((level) => level % 2 === 1);
   const layers = shapes(art.body).map((shape): Layer => {
+    if (!carries) return { tag: shape.tag, at: shape.at, keepsColor: false };
     const alone = render(
       art,
       `${shape.open.join("")}${shape.tag}${"</g>".repeat(shape.open.length)}`,

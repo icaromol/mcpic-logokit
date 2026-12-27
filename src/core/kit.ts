@@ -2,7 +2,7 @@ import { strToU8 } from "fflate";
 import { losesDetail } from "./color.ts";
 import { compose } from "./compose.ts";
 import { toIco } from "./ico.ts";
-import { hasHoles } from "./knockout.ts";
+import { bareIsGood, hasHoles } from "./knockout.ts";
 import { loadArt } from "./load.ts";
 import { toPdf } from "./pdf.ts";
 import { toPng, toWebp } from "./raster.ts";
@@ -48,7 +48,9 @@ export async function buildKit(input: {
     if (!art) continue;
     if (hasHoles(art)) {
       warnings.push(
-        `The ${label} has a label with content on it. White and black keep the label and cut the content out; white-noplate and black-noplate drop the label and keep the content: check both.`,
+        bareIsGood(art)
+          ? `The ${label} has a label with content on it. White and black keep the label and cut the content out; white-noplate and black-noplate drop the label and keep the content: check both.`
+          : `The ${label} has a label with content on it. White and black keep the label and cut the content out. The versions without the label were skipped: the content could not be separated cleanly.`,
       );
     } else if (losesDetail(art)) {
       warnings.push(
@@ -58,10 +60,12 @@ export async function buildKit(input: {
   }
 
   const layouts: readonly Layout[] = wordmark ? LAYOUTS : ["icon"];
-  const schemes: readonly Scheme[] =
-    hasHoles(icon) || (wordmark && hasHoles(wordmark))
-      ? [...SCHEMES, ...NOPLATE_SCHEMES]
-      : SCHEMES;
+  const bare = [icon, wordmark].some(
+    (art) => art && hasHoles(art) && bareIsGood(art),
+  );
+  const schemes: readonly Scheme[] = bare
+    ? [...SCHEMES, ...NOPLATE_SCHEMES]
+    : SCHEMES;
   for (const layout of layouts) {
     for (const scheme of schemes) {
       const composed = compose(layout, scheme, name, icon, wordmark);
