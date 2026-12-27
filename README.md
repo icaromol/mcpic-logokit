@@ -31,11 +31,11 @@ It writes `<output_dir>/<name>/` and `<name>.zip`:
 - each as `.svg`, `.png`, `.webp` and `.pdf`
 - `favicon.ico`, `icons/icon-{180,192,400,512}.png`, `social-preview.png` (1280x640)
 
-## Version 0.1: known limits
+## Version 0.2: known limits
 
 SVG is the supported input. **PNG and JPEG are experimental.**
 
-- **Speed:** SVG takes seconds. Traced images usually take seconds too, but some take several minutes (worst measured: 6.5 min). This is the next thing to be worked on.
+- **Speed:** a kit usually takes a few seconds.
 - **Traced images** are reduced to at most 24 colours, so gradients become bands and fine detail can blur.
 - **Removed backgrounds:** every pixel of the background colour becomes transparent, including white inside the artwork. A dark frame around the image can be read as the background. Fading or busy backgrounds are refused.
 - **Refused in SVG:** live `<text>` (convert to outlines), masks, filters, images and patterns.

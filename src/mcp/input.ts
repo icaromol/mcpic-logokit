@@ -255,7 +255,7 @@ export async function readInput(
   }
   reducePalette(raster);
   return {
-    svg: traceRgba(raster.pixels, raster.width, raster.height),
+    svg: traceRgba(raster.pixels, raster.width, raster.height, "balanced"),
     removedBackground: opaque,
   };
 }
