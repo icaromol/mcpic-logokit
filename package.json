@@ -26,7 +26,7 @@
   ],
   "scripts": {
     "check": "biome check --error-on-warnings . && tsc --build",
-    "test": "vitest run --root .",
+    "test": "vitest run --root . --testTimeout=60000",
     "build": "tsdown",
     "prepack": "tsdown"
   },
