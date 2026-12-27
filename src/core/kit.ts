@@ -12,7 +12,9 @@ import {
   type KitFile,
   LAYOUTS,
   type Layout,
+  NOPLATE_SCHEMES,
   SCHEMES,
+  type Scheme,
 } from "./types.ts";
 
 const APP_ICON_SIZES = [180, 192, 400, 512];
@@ -46,7 +48,7 @@ export async function buildKit(input: {
     if (!art) continue;
     if (hasHoles(art)) {
       warnings.push(
-        `Inner shapes of the ${label} were cut out in the white and black versions: check them.`,
+        `The ${label} has a label with content on it. White and black keep the label and cut the content out; white-noplate and black-noplate drop the label and keep the content: check both.`,
       );
     } else if (losesDetail(art)) {
       warnings.push(
@@ -56,8 +58,12 @@ export async function buildKit(input: {
   }
 
   const layouts: readonly Layout[] = wordmark ? LAYOUTS : ["icon"];
+  const schemes: readonly Scheme[] =
+    hasHoles(icon) || (wordmark && hasHoles(wordmark))
+      ? [...SCHEMES, ...NOPLATE_SCHEMES]
+      : SCHEMES;
   for (const layout of layouts) {
-    for (const scheme of SCHEMES) {
+    for (const scheme of schemes) {
       const composed = compose(layout, scheme, name, icon, wordmark);
       const base = `${layout}/${name}-${layout}-${scheme}`;
       files.push(
@@ -68,8 +74,7 @@ export async function buildKit(input: {
           data: await toWebp(composed.svg, composed.width),
         },
       );
-      const color = scheme !== "white" && scheme !== "black";
-      if (!(color && skipColorPdf)) {
+      if (!(scheme.startsWith("color") && skipColorPdf)) {
         files.push({ path: `${base}.pdf`, data: toPdf(composed.svg) });
       }
     }

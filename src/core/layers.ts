@@ -23,6 +23,8 @@ export type Analysis = {
   height: number;
   /** Per pixel, see `findRegions`. */
   depth: Uint8Array;
+  /** 1 where the pixel is part of a plate, see `findRegions`. */
+  plate: Uint8Array;
 };
 
 type Shape = { tag: string; at: number; open: string[] };
@@ -83,7 +85,7 @@ export function analyze(art: Art): Analysis {
     };
   });
 
-  const analysis = { layers, pixels, width, height, depth };
+  const analysis = { layers, pixels, width, height, depth, plate };
   cache.set(art, analysis);
   return analysis;
 }

@@ -91,13 +91,15 @@ function adjust(value: string, background: string, dark: boolean): string {
 }
 
 export function recolor(art: Art, scheme: Scheme): Art {
-  if (scheme === "white" || scheme === "black") {
-    const mono = scheme === "white" ? "#ffffff" : "#000000";
+  if (!scheme.startsWith("color")) {
+    const mono = scheme.startsWith("white") ? "#ffffff" : "#000000";
     const paint = (s: string) =>
       s.replace(PAINT, (_, head: string, value: string) =>
         value === "none" ? `${head}none"` : `${head}${mono}"`,
       );
-    const shape = hasHoles(art) ? knockout(art) : art;
+    const shape = hasHoles(art)
+      ? knockout(art, scheme.endsWith("noplate"))
+      : art;
     return {
       ...shape,
       defs: paint(shape.defs.replace(GRADIENT, "")).trim(),
