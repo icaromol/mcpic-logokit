@@ -24,10 +24,12 @@ const layouts = iconOnly
   ? ["icon"]
   : ["icon", "wordmark", "horizontal", "stacked"];
 const expected = [];
+if (readdirSync(root, { recursive: true }).some((f) => f.includes("-noplate.")))
+  SCHEMES.push("white-noplate", "black-noplate");
 for (const layout of layouts)
   for (const scheme of SCHEMES)
     for (const ext of ["svg", "png", "webp", "pdf"]) {
-      const color = !["white", "black"].includes(scheme);
+      const color = scheme.startsWith("color");
       if (ext === "pdf" && gradient && color) continue;
       expected.push(`${layout}/${name}-${layout}-${scheme}.${ext}`);
     }
@@ -105,7 +107,9 @@ function difference(a, b) {
 for (const file of expected.filter((f) => found.includes(f))) {
   const bytes = readFileSync(join(root, file));
   const scheme = SCHEMES.find((s) => file.includes(`-${s}.`));
-  const mono = { white: "#ffffff", black: "#000000" }[scheme];
+  const mono = { white: "#ffffff", black: "#000000" }[
+    scheme?.replace("-noplate", "")
+  ];
   if (file.endsWith(".svg")) {
     const svg = bytes.toString("utf8");
     if (!/<title>[^<]+<\/title>/.test(svg)) fail(file, "no <title>");
