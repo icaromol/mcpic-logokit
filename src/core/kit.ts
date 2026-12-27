@@ -28,10 +28,14 @@ export async function buildKit(input: {
   name: string;
   icon: string;
   wordmark?: string;
+  withoutLabel?: boolean;
+  perLetterColors?: boolean;
 }): Promise<Kit> {
-  const { name } = input;
-  const icon = loadArt(input.icon, "i-");
-  const wordmark = input.wordmark ? loadArt(input.wordmark, "w-") : undefined;
+  const { name, withoutLabel = true, perLetterColors = true } = input;
+  const icon = loadArt(input.icon, "i-", perLetterColors);
+  const wordmark = input.wordmark
+    ? loadArt(input.wordmark, "w-", perLetterColors)
+    : undefined;
   const files: KitFile[] = [];
   const warnings: string[] = [];
 
@@ -47,10 +51,13 @@ export async function buildKit(input: {
   ] as const) {
     if (!art) continue;
     if (hasHoles(art)) {
+      const keep = `The ${label} has a label with content on it. White and black keep the label and cut the content out`;
       warnings.push(
-        bareIsGood(art)
-          ? `The ${label} has a label with content on it. White and black keep the label and cut the content out; white-noplate and black-noplate drop the label and keep the content: check both.`
-          : `The ${label} has a label with content on it. White and black keep the label and cut the content out. The versions without the label were skipped: the content could not be separated cleanly.`,
+        !withoutLabel
+          ? `${keep}. The versions without the label were not made: without_label is false.`
+          : bareIsGood(art)
+            ? `${keep}; white-noplate and black-noplate drop the label and keep the content: check both.`
+            : `${keep}. The versions without the label were skipped: the content could not be separated cleanly.`,
       );
     } else if (losesDetail(art)) {
       warnings.push(
@@ -60,9 +67,9 @@ export async function buildKit(input: {
   }
 
   const layouts: readonly Layout[] = wordmark ? LAYOUTS : ["icon"];
-  const bare = [icon, wordmark].some(
-    (art) => art && hasHoles(art) && bareIsGood(art),
-  );
+  const bare =
+    withoutLabel &&
+    [icon, wordmark].some((art) => art && hasHoles(art) && bareIsGood(art));
   const schemes: readonly Scheme[] = bare
     ? [...SCHEMES, ...NOPLATE_SCHEMES]
     : SCHEMES;

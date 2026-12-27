@@ -23,6 +23,8 @@ Exported from `@mcpic/logokit/mcp` as `tools`, for an MCP server to register.
 | `output_dir` | yes | Absolute path. Nothing is overwritten |
 | `name` | no | Kit name, defaults to the icon file name. Letters, digits, `.`, `_`, `-` |
 | `remove_background` | no | Default `true`. When `false`, opaque images are refused |
+| `without_label` | no | Default `true`. When `false`, no `-noplate` files are made |
+| `per_letter_colors` | no | Default `true`. When `false`, paths are not split and each path gets one colour: faster on complex logos |
 
 It writes `<output_dir>/<name>/` and `<name>.zip`:
 

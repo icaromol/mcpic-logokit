@@ -124,6 +124,24 @@ test("the kit has the noplate versions only when there is a plate", async () => 
   expect(await names(disc)).toEqual([]);
 });
 
+test("withoutLabel false makes no noplate versions and says so", async () => {
+  const { files, warnings } = await buildKit({
+    name: "t",
+    icon: svg(disc + mark),
+    withoutLabel: false,
+  });
+  expect(files.some((f) => f.path.includes("noplate"))).toBe(false);
+  expect(files.some((f) => f.path.endsWith("t-icon-white.svg"))).toBe(true);
+  expect(warnings.join()).toContain("without_label is false");
+});
+
+test("perLetterColors false keeps the paths whole", () => {
+  const two = `<path fill="#cc0000" d="M10 10h20v20h-20ZM60 60h20v20h-20Z"/>`;
+  const count = (art: { body: string }) => art.body.match(/<path/g)?.length;
+  expect(count(loadArt(svg(two), "t-"))).toBe(2);
+  expect(count(loadArt(svg(two), "t-", false))).toBe(1);
+});
+
 test("the noplate versions are skipped when the content shatters", async () => {
   const specks = Array.from(
     { length: 42 },

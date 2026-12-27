@@ -45,6 +45,13 @@ function stringArg(
   return value;
 }
 
+function booleanArg(args: Record<string, unknown>, key: string): boolean {
+  const value = args[key] ?? true;
+  if (typeof value !== "boolean")
+    throw new Error(`${key} must be true or false.`);
+  return value;
+}
+
 async function run(args: Record<string, unknown>): Promise<ToolResult> {
   try {
     const iconPath = stringArg(args, "icon_path", true) as string;
@@ -69,10 +76,9 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
       }
     }
 
-    const removal = args.remove_background ?? true;
-    if (typeof removal !== "boolean") {
-      throw new Error("remove_background must be true or false.");
-    }
+    const removal = booleanArg(args, "remove_background");
+    const withoutLabel = booleanArg(args, "without_label");
+    const perLetterColors = booleanArg(args, "per_letter_colors");
 
     await loadCodecs();
     const options = { removeBackground: removal };
@@ -84,6 +90,8 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
       name,
       icon: icon.svg,
       wordmark: wordmark?.svg,
+      withoutLabel,
+      perLetterColors,
     });
     if (icon.removedBackground || wordmark?.removedBackground) {
       kit.warnings.push(
@@ -163,6 +171,16 @@ export const tools: ToolDefinition[] = [
           type: "boolean",
           description:
             "Remove the flat background of an opaque PNG or JPEG. Default true; when false, opaque images are refused.",
+        },
+        without_label: {
+          type: "boolean",
+          description:
+            "For a logo with a label behind its content, also write the white-noplate and black-noplate versions (label dropped, content kept). Default true; when false, they are not made.",
+        },
+        per_letter_colors: {
+          type: "boolean",
+          description:
+            "Split paths so each letter or shape gets its own colour in the colour versions. Default true; when false, each path gets one colour, which is faster on complex logos.",
         },
         name: {
           type: "string",
