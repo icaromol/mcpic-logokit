@@ -13,8 +13,8 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { tools } from "../dist/mcp.js";
 
 const stage = process.argv[2];
-if (!["cut", "all", "labels", "letters"].includes(stage))
-  throw new Error("stage: cut, all, labels or letters");
+if (!["cut", "all", "labels", "letters", "broken", "params"].includes(stage))
+  throw new Error("stage: cut, all, labels, letters, broken or params");
 const tool = tools.find((t) => t.name === "logokit_export");
 const out = mkdtempSync(join(tmpdir(), "plate-"));
 let failures = 0;
@@ -207,7 +207,7 @@ if (await run("examen", examen)) {
     report("examen has noplate files", files("examen").length > 0);
 }
 
-if (stage === "labels" || stage === "letters") {
+if (["labels", "letters", "broken", "params"].includes(stage)) {
   // Real logos: a label is a simple solid shape of relevant size. Letters, mascots, arcs and dots are not.
   const labels = [
     "coca-cola.png",
@@ -240,7 +240,7 @@ if (stage === "labels" || stage === "letters") {
   }
 }
 
-if (stage === "letters") {
+if (["letters", "broken", "params"].includes(stage)) {
   // One path, two white letters: one on the page, one in a hole of a green label.
   const body =
     path(rect(50, 10, 40, 80) + rect(60, 40, 20, 20), "#54672d") +
@@ -282,6 +282,81 @@ if (stage === "letters") {
     white > 2000,
     `${white} px`,
   );
+}
+
+if (stage === "broken" || stage === "params") {
+  // Shaded raster labels whose content cannot be separated: better no noplate files than broken ones.
+  for (const file of [
+    "gameru.png",
+    "huggies.png",
+    "spacial.png",
+    "storebot.png",
+    "codearsenal.png",
+  ]) {
+    const name = `b-${file.replace(".", "-")}`;
+    if (await run(name, resolve(".ralph-input", file)))
+      report(
+        `${file}: no broken noplate files`,
+        files(name).length === 0,
+        `${files(name).length}`,
+      );
+  }
+  if (await run("vz", resolve(".ralph-input", "vonzipper.png"))) {
+    const image = await loadImage(
+      readFileSync(join(out, "vz", "icon", "vz-icon-color-light.png")),
+    );
+    const canvas = createCanvas(image.width, image.height);
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    let [solid, readable] = [0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 200) continue;
+      solid++;
+      if (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2] < 140)
+        readable++;
+    }
+    report(
+      "vonzipper color-light is readable on white",
+      readable > solid * 0.5,
+      `${Math.round((100 * readable) / solid)}% dark`,
+    );
+  }
+}
+
+if (stage === "params") {
+  const schema = tool.inputSchema.properties;
+  report(
+    "the schema declares both booleans",
+    schema.without_label?.type === "boolean" &&
+      schema.per_letter_colors?.type === "boolean",
+  );
+  const call = (name, extra) =>
+    tool.run({
+      icon_path: join(out, "letters.svg"),
+      output_dir: out,
+      name,
+      ...extra,
+    });
+  const off = await call("nolabel", { without_label: false });
+  report(
+    "without_label false: no noplate files",
+    !off.isError && files("nolabel").length === 0,
+    off.isError ? off.content[0].text : "",
+  );
+  const whole = await call("whole", { per_letter_colors: false });
+  if (whole.isError)
+    report("per_letter_colors false runs", false, whole.content[0].text);
+  else {
+    const light = await read("whole", "color-light", [10, 10, 80]);
+    report(
+      "per_letter_colors false: one path, one colour",
+      light.at([20, 50]).join() === light.at([70, 50]).join(),
+      `${light.at([20, 50])} / ${light.at([70, 50])}`,
+    );
+  }
+  const bad = await call("badtype", { without_label: "no" });
+  report("a non-boolean is refused", bad.isError === true);
 }
 
 rmSync(out, { recursive: true, force: true });
