@@ -16,8 +16,8 @@ import { tools } from "./tools.ts";
 const fixture = (name: string) =>
   fileURLToPath(new URL(`../../fixtures/${name}`, import.meta.url));
 
-const tool = tools.find((t) => t.name === "logokit_export");
-if (!tool) throw new Error("logokit_export is missing");
+const tool = tools.find((t) => t.name === "logokit");
+if (!tool) throw new Error("logokit is missing");
 
 let dir: string;
 
@@ -33,7 +33,14 @@ async function exportKit(args: Record<string, unknown>) {
   return { isError: result?.isError === true, text };
 }
 
-describe("logokit_export", () => {
+describe("logokit", () => {
+  test("describes itself with the words an agent searches for", () => {
+    const description = tool?.description.toLowerCase() ?? "";
+    expect(description).toContain("brand kit");
+    expect(description).toContain("favicon");
+    expect(description).toContain("app icons");
+  });
+
   test("writes the folder and the zip for an icon and a wordmark", async () => {
     const { isError, text } = await exportKit({
       icon_path: fixture("mcpic-icon.svg"),

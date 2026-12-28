@@ -46,7 +46,7 @@
     "@resvg/resvg-wasm": "2.6.2",
     "fflate": "0.8.4"
   },
-  "description": "Brand kit (SVG, PNG, WebP, PDF, favicon) from an icon and a wordmark, offline: engine and the logokit_export MCP tool",
+  "description": "Brand kit (SVG, PNG, WebP, PDF, favicon) from an icon and a wordmark, offline: engine and the logokit MCP tool",
   "keywords": [
     "logo",
     "brand-kit",
