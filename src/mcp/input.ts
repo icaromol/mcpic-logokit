@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, isAbsolute } from "node:path";
 import { traceRgba } from "@mcpic/svgify";
 import { Resvg } from "@resvg/resvg-wasm";
+import { jpegOrientation, pngOrientation } from "./orientation.ts";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -54,14 +55,31 @@ function jpegSize(bytes: Uint8Array): Size {
   throw new Error("The file is not a valid JPEG.");
 }
 
-/** Straight RGBA, longest side at most TRACE_SIZE. */
-function decode(bytes: Uint8Array, mime: string, size: Size): Raster {
+/** Upright straight RGBA, longest side at most TRACE_SIZE. */
+function decode(
+  bytes: Uint8Array,
+  mime: string,
+  size: Size,
+  orientation: number,
+): Raster {
   const scale = Math.min(1, TRACE_SIZE / Math.max(size.width, size.height));
-  const width = Math.max(1, Math.round(size.width * scale));
-  const height = Math.max(1, Math.round(size.height * scale));
+  // The image as stored; orientations 5 to 8 swap its sides on screen.
+  const w = Math.max(1, Math.round(size.width * scale));
+  const h = Math.max(1, Math.round(size.height * scale));
+  const [width, height] = orientation >= 5 ? [h, w] : [w, h];
+  const matrix = [
+    [1, 0, 0, 1, 0, 0],
+    [-1, 0, 0, 1, w, 0],
+    [-1, 0, 0, -1, w, h],
+    [1, 0, 0, -1, 0, h],
+    [0, 1, 1, 0, 0, 0],
+    [0, 1, -1, 0, h, 0],
+    [0, -1, -1, 0, h, w],
+    [0, -1, 1, 0, 0, w],
+  ][orientation - 1];
   const href = `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
   const resvg = new Resvg(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image href="${href}" width="${width}" height="${height}" preserveAspectRatio="none"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image href="${href}" width="${w}" height="${h}" preserveAspectRatio="none" transform="matrix(${matrix?.join(" ")})"/></svg>`,
   );
   const image = resvg.render();
   const pixels = Uint8Array.from(image.pixels);
@@ -242,8 +260,8 @@ export async function readInput(
 
   const bytes = new Uint8Array(await readFile(path));
   const raster = jpeg
-    ? decode(bytes, "image/jpeg", jpegSize(bytes))
-    : decode(bytes, "image/png", pngSize(bytes));
+    ? decode(bytes, "image/jpeg", jpegSize(bytes), jpegOrientation(bytes))
+    : decode(bytes, "image/png", pngSize(bytes), pngOrientation(bytes));
   const opaque = isOpaque(raster);
   if (opaque) {
     if (!options.removeBackground) {
