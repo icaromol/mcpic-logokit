@@ -191,3 +191,47 @@ describe("an eXIf chunk after the image data", () => {
     expect(await difference("png", late(1))).toBeLessThan(0.005);
   });
 });
+
+describe("JPEG headers", () => {
+  /** Where the segment that follows the frame header (SOF0) starts. */
+  function afterFrame(image: Buffer) {
+    let at = 2;
+    while (image[at + 1] !== 0xc0) at += 2 + image.readUInt16BE(at + 2);
+    return at + 2 + image.readUInt16BE(at + 2);
+  }
+
+  const insert = (image: Buffer, ...parts: Buffer[]) => {
+    const at = afterFrame(image);
+    return Buffer.concat([image.subarray(0, at), ...parts, image.subarray(at)]);
+  };
+
+  // FF 00 is not a marker: read as one, 40 00 would be a length past the end.
+  const fillers = [
+    ["a stray 00", Buffer.from([0x00])],
+    ["FF 00", Buffer.from([0xff, 0x00, 0x40, 0x00])],
+  ] as const;
+
+  test.each(fillers)("are read past %s", async (_, filler) => {
+    const image = stored("jpg", 1);
+    expect(await read("jpg", insert(image, filler))).toBe(
+      await read("jpg", image),
+    );
+  });
+
+  test.each(fillers)(
+    "still give the orientation declared after %s",
+    async (_, filler) => {
+      const bytes = insert(stored("jpg", 6), filler, exifSegment(tiff(6)));
+      expect(await difference("jpg", bytes)).toBeLessThan(0.005);
+    },
+  );
+
+  test("ignore an APP1 whose identifier is not Exif", async () => {
+    const segment = exifSegment(tiff(6));
+    segment.write("X", 9);
+    const image = stored("jpg", 1);
+    expect(await read("jpg", insert(image, segment))).toBe(
+      await read("jpg", image),
+    );
+  });
+});

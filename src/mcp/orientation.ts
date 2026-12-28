@@ -86,8 +86,13 @@ export function pngOrientation(bytes: Uint8Array): number {
 export function jpegOrientation(bytes: Uint8Array): number {
   const blocks: Uint8Array[] = [];
   let at = 2;
-  while (bytes[at] === 0xff) {
+  while (at + 1 < bytes.length) {
     const marker = bytes[at + 1];
+    // Stray bytes between segments (FF 00 included): go on to the next marker.
+    if (bytes[at] !== 0xff || marker === 0x00) {
+      at += 1;
+      continue;
+    }
     // Start of scan or end of image: no more headers.
     if (marker === 0xda || marker === 0xd9) return single(blocks);
     if (marker === 0xff) {
@@ -101,7 +106,11 @@ export function jpegOrientation(bytes: Uint8Array): number {
       if (at + 4 > bytes.length) break;
       const end = at + 2 + view(bytes).getUint16(at + 2);
       if (end < at + 4 || end > bytes.length) break;
-      if (marker === 0xe1 && ascii(bytes, at + 4, at + 9) === "Exif\0") {
+      if (
+        marker === 0xe1 &&
+        at + 10 <= end &&
+        ascii(bytes, at + 4, at + 10) === "Exif\0\0"
+      ) {
         blocks.push(bytes.subarray(at + 10, end));
       }
       at = end;
