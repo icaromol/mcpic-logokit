@@ -6,15 +6,21 @@ Brand kit from an icon and a wordmark, offline: SVG, PNG, WebP, vector PDF, favi
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 ![Node](https://img.shields.io/badge/node-%3E%3D24-brightgreen)
 
+<p><a href="https://github.com/icaromol/mcpic"><img src="https://raw.githubusercontent.com/icaromol/mcpic/main/brand/icon-48.png" alt="" width="20" height="20"></a> Part of <a href="https://github.com/icaromol/mcpic">mcpic</a>, free image tools for AI agents.</p>
+
+This package is the logo kit engine of the suite, used by the mcpic MCP server (`@mcpic/mcp`, repository https://github.com/icaromol/mcpic).
+
 ```sh
 npm install @mcpic/logokit
 ```
 
 ![Kit of the mcpic logo: three layouts in five colour schemes](https://raw.githubusercontent.com/icaromol/mcpic-logokit/main/docs/images/kit.png)
 
-## MCP tool: `logokit_export`
+## MCP tool: `logokit`
 
-Exported from `@mcpic/logokit/mcp` as `tools`, for an MCP server to register.
+Covers a brand kit, favicon and app icons. Exported from `@mcpic/logokit/mcp` as `tools`, for an MCP server to register.
+
+The name `logokit` ships with the next release and is not published on npm yet.
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |
