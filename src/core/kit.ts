@@ -2,7 +2,7 @@ import { strToU8 } from "fflate";
 import { losesDetail } from "./color.ts";
 import { compose } from "./compose.ts";
 import { toIco } from "./ico.ts";
-import { hasHoles } from "./knockout.ts";
+import { bareIsGood, hasHoles } from "./knockout.ts";
 import { loadArt } from "./load.ts";
 import { toPdf } from "./pdf.ts";
 import { toPng, toWebp } from "./raster.ts";
@@ -12,7 +12,9 @@ import {
   type KitFile,
   LAYOUTS,
   type Layout,
+  NOPLATE_SCHEMES,
   SCHEMES,
+  type Scheme,
 } from "./types.ts";
 
 const APP_ICON_SIZES = [180, 192, 400, 512];
@@ -26,10 +28,14 @@ export async function buildKit(input: {
   name: string;
   icon: string;
   wordmark?: string;
+  withoutLabel?: boolean;
+  perLetterColors?: boolean;
 }): Promise<Kit> {
-  const { name } = input;
-  const icon = loadArt(input.icon, "i-");
-  const wordmark = input.wordmark ? loadArt(input.wordmark, "w-") : undefined;
+  const { name, withoutLabel = true, perLetterColors = true } = input;
+  const icon = loadArt(input.icon, "i-", perLetterColors);
+  const wordmark = input.wordmark
+    ? loadArt(input.wordmark, "w-", perLetterColors)
+    : undefined;
   const files: KitFile[] = [];
   const warnings: string[] = [];
 
@@ -45,8 +51,13 @@ export async function buildKit(input: {
   ] as const) {
     if (!art) continue;
     if (hasHoles(art)) {
+      const keep = `The ${label} has a label with content on it. White and black keep the label and cut the content out`;
       warnings.push(
-        `Inner shapes of the ${label} were cut out in the white and black versions: check them.`,
+        !withoutLabel
+          ? `${keep}. The versions without the label were not made: without_label is false.`
+          : bareIsGood(art)
+            ? `${keep}; white-noplate and black-noplate drop the label and keep the content: check both.`
+            : `${keep}. The versions without the label were skipped: the content could not be separated cleanly.`,
       );
     } else if (losesDetail(art)) {
       warnings.push(
@@ -56,8 +67,14 @@ export async function buildKit(input: {
   }
 
   const layouts: readonly Layout[] = wordmark ? LAYOUTS : ["icon"];
+  const bare =
+    withoutLabel &&
+    [icon, wordmark].some((art) => art && hasHoles(art) && bareIsGood(art));
+  const schemes: readonly Scheme[] = bare
+    ? [...SCHEMES, ...NOPLATE_SCHEMES]
+    : SCHEMES;
   for (const layout of layouts) {
-    for (const scheme of SCHEMES) {
+    for (const scheme of schemes) {
       const composed = compose(layout, scheme, name, icon, wordmark);
       const base = `${layout}/${name}-${layout}-${scheme}`;
       files.push(
@@ -68,8 +85,7 @@ export async function buildKit(input: {
           data: await toWebp(composed.svg, composed.width),
         },
       );
-      const color = scheme !== "white" && scheme !== "black";
-      if (!(color && skipColorPdf)) {
+      if (!(scheme.startsWith("color") && skipColorPdf)) {
         files.push({ path: `${base}.pdf`, data: toPdf(composed.svg) });
       }
     }

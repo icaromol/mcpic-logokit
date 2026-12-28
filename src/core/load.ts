@@ -1,4 +1,5 @@
 import { Resvg } from "@resvg/resvg-wasm";
+import { splitPaths } from "./split.ts";
 import type { Art } from "./types.ts";
 
 const UNSUPPORTED = /<(image|pattern|mask|filter)[\s/>]/;
@@ -6,7 +7,11 @@ const GRADIENT = /<(?:linear|radial)Gradient[\s/>]/;
 const VISIBLE_PATH = /<path(?![^>]*visibility="hidden")/;
 
 /** Throws on input resvg can't turn into plain paths; codecs must already be initialised. */
-export function loadArt(svg: string, idPrefix: string): Art {
+export function loadArt(
+  svg: string,
+  idPrefix: string,
+  perLetterColors = true,
+): Art {
   if (/<(?:\w+:)?text[\s/>]/.test(svg)) {
     throw new Error(
       "The SVG contains a <text> element. Convert the text to outlines (paths) in your editor and try again.",
@@ -51,6 +56,7 @@ export function loadArt(svg: string, idPrefix: string): Art {
       .replace(/href="#/g, `href="#${idPrefix}`);
 
   const moved = minX !== 0 || minY !== 0;
+  const paths = perLetterColors ? splitPaths(body) : body;
   return {
     width,
     height,
@@ -62,7 +68,9 @@ export function loadArt(svg: string, idPrefix: string): Art {
     },
     defs: prefix(defs),
     body: prefix(
-      moved ? `<g transform="translate(${-minX} ${-minY})">${body}</g>` : body,
+      moved
+        ? `<g transform="translate(${-minX} ${-minY})">${paths}</g>`
+        : paths,
     ),
     hasGradient: GRADIENT.test(normalized),
   };

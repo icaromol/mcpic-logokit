@@ -24,7 +24,10 @@ export const SCHEMES = [
   "white",
   "black",
 ] as const;
-export type Scheme = (typeof SCHEMES)[number];
+/** White and black without the label: only the content of a plate stays. */
+export const NOPLATE_SCHEMES = ["white-noplate", "black-noplate"] as const;
+export type Scheme =
+  (typeof SCHEMES)[number] | (typeof NOPLATE_SCHEMES)[number];
 
 export const DARK_BACKGROUND = "#0f1115";
 

@@ -23,15 +23,17 @@ Exported from `@mcpic/logokit/mcp` as `tools`, for an MCP server to register.
 | `output_dir` | yes | Absolute path. Nothing is overwritten |
 | `name` | no | Kit name, defaults to the icon file name. Letters, digits, `.`, `_`, `-` |
 | `remove_background` | no | Default `true`. When `false`, opaque images are refused |
+| `without_label` | no | Default `true`. When `false`, no `-noplate` files are made |
+| `per_letter_colors` | no | Default `true`. When `false`, paths are not split and each path gets one colour: faster on complex logos |
 
 It writes `<output_dir>/<name>/` and `<name>.zip`:
 
 - layouts `icon`, `wordmark`, `horizontal`, `stacked`
-- schemes `color-on-dark`, `color-dark`, `color-light`, `white`, `black`
+- schemes `color-on-dark`, `color-dark`, `color-light`, `white`, `black`, and `white-noplate`, `black-noplate` when the icon or wordmark has a label behind its content
 - each as `.svg`, `.png`, `.webp` and `.pdf`
 - `favicon.ico`, `icons/icon-{180,192,400,512}.png`, `social-preview.png` (1280x640)
 
-## Version 0.2: known limits
+## Version 0.3: known limits
 
 SVG is the supported input. **PNG and JPEG are experimental.**
 
@@ -40,7 +42,7 @@ SVG is the supported input. **PNG and JPEG are experimental.**
 - **Removed backgrounds:** every pixel of the background colour becomes transparent, including white inside the artwork. A dark frame around the image can be read as the background. Fading or busy backgrounds are refused.
 - **Refused in SVG:** live `<text>` (convert to outlines), masks, filters, images and patterns.
 - **Gradients:** colour PDFs are skipped.
-- **White and black:** inner shapes are cut out and traced again; check the warnings.
+- **White and black:** inner shapes are cut out and traced again; check the warnings. With a label, `white`/`black` keep it and cut the content out; `-noplate` drops the label and keeps the content.
 
 ## Offline
 

@@ -77,6 +77,34 @@ describe("logokit_export", () => {
     );
   });
 
+  test("without_label false leaves out the noplate files", async () => {
+    const { isError, text } = await exportKit({
+      icon_path: fixture("mcpic-icon.svg"),
+      name: "label-off",
+      without_label: false,
+      per_letter_colors: false,
+    });
+    expect(isError).toBe(false);
+    const files = await readdir(JSON.parse(text).output_dir, {
+      recursive: true,
+    });
+    expect(files.some((file) => file.includes("noplate"))).toBe(false);
+    expect(files).toContain(join("icon", "label-off-icon-white.svg"));
+  });
+
+  test.each(["without_label", "per_letter_colors", "remove_background"])(
+    "refuses a non-boolean %s",
+    async (key) => {
+      const { isError, text } = await exportKit({
+        icon_path: fixture("mcpic-icon.svg"),
+        name: "badtype",
+        [key]: "no",
+      });
+      expect(isError).toBe(true);
+      expect(text).toBe(`${key} must be true or false.`);
+    },
+  );
+
   test("uses the given name", async () => {
     const { isError, text } = await exportKit({
       icon_path: fixture("editor-export.svg"),

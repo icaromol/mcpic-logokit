@@ -1,50 +1,87 @@
 import { traceRgba } from "@mcpic/svgify";
-import { Resvg } from "@resvg/resvg-wasm";
-import { analyzeLayers, mapLayers } from "./layers.ts";
+import { analyze } from "./layers.ts";
 import { loadArt } from "./load.ts";
 import type { Art } from "./types.ts";
 
-const TRACE_SIZE = 1024;
-const PAINTED = /(\s(?:fill|stroke)=")(?!none")[^"]*"/g;
-
-const cache = new WeakMap<Art, Art>();
+const cuts = new WeakMap<Art, Art>();
+const bares = new WeakMap<Art, Art>();
+const verdicts = new WeakMap<Art, boolean>();
 
 export const hasHoles = (art: Art): boolean =>
-  analyzeLayers(art).some((layer) => layer.hole);
+  analyze(art).depth.some((depth) => depth > 0);
+
+/** Least share of the plate that its content must cover for the label-free version to be worth shipping. */
+const BARE_MIN_CONTENT = 0.03;
+/** More separate pieces of content than this means the label was shaded and the content shattered. */
+const BARE_MAX_PIECES = 30;
+
+/** Whether dropping the label leaves the content whole: enough of it, in a few pieces. */
+export function bareIsGood(art: Art): boolean {
+  const known = verdicts.get(art);
+  if (known !== undefined) return known;
+  const good = measureBare(art);
+  verdicts.set(art, good);
+  return good;
+}
+
+function measureBare(art: Art): boolean {
+  const { pixels, depth, plate, width, height } = analyze(art);
+  const size = width * height;
+  const content = new Uint8Array(size);
+  let platePixels = 0;
+  let contentPixels = 0;
+  for (let p = 0; p < size; p++) {
+    if (!plate[p]) continue;
+    platePixels++;
+    if ((pixels[p * 4 + 3] ?? 0) > 0 && (depth[p] ?? 0) % 2 === 1) {
+      content[p] = 1;
+      contentPixels++;
+    }
+  }
+  if (contentPixels < platePixels * BARE_MIN_CONTENT) return false;
+
+  let pieces = 0;
+  const stack: number[] = [];
+  for (let seed = 0; seed < size; seed++) {
+    if (!content[seed]) continue;
+    if (++pieces > BARE_MAX_PIECES) return false;
+    content[seed] = 0;
+    stack.push(seed);
+    while (stack.length > 0) {
+      const p = stack.pop() as number;
+      const x = p % width;
+      for (const q of [
+        x > 0 ? p - 1 : -1,
+        x < width - 1 ? p + 1 : -1,
+        p - width,
+        p + width,
+      ]) {
+        if (q >= 0 && q < size && content[q]) {
+          content[q] = 0;
+          stack.push(q);
+        }
+      }
+    }
+  }
+  return true;
+}
 
 /**
- * The silhouette with the inner shapes cut out, as plain paths. Painting the holes white over black
- * and tracing the result handles strokes, clips and gradients, which path booleans do not.
+ * The silhouette with the content of each plate cut out, as plain paths: odd depth is cut, even depth is ink.
+ * With `bare`, inside a plate the parity is inverted: the label goes and its content stays.
+ * Tracing the rendered mask handles strokes, clips and gradients, which path booleans do not.
  */
-export function knockout(art: Art): Art {
+export function knockout(art: Art, bare = false): Art {
+  const cache = bare ? bares : cuts;
   const known = cache.get(art);
   if (known) return known;
 
-  const body = mapLayers(art, (layer) =>
-    layer.tag.replace(PAINTED, `$1${layer.hole ? "#ffffff" : "#000000"}"`),
-  );
-  const resvg = new Resvg(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${art.width} ${art.height}">${art.defs ? `<defs>${art.defs}</defs>` : ""}${body}</svg>`,
-    {
-      fitTo: {
-        mode: art.width >= art.height ? "width" : "height",
-        value: TRACE_SIZE,
-      },
-    },
-  );
-  const image = resvg.render();
-  const { width, height } = image;
-  const premultiplied = image.pixels;
-  image.free();
-  resvg.free();
-
-  // Premultiplied: red is white coverage, so what is left of alpha is the ink.
-  const ink = new Uint8Array(premultiplied.length);
-  for (let i = 0; i < ink.length; i += 4) {
-    ink[i + 3] = Math.max(
-      0,
-      (premultiplied[i + 3] ?? 0) - (premultiplied[i] ?? 0),
-    );
+  const { pixels, depth, plate, width, height } = analyze(art);
+  const ink = new Uint8Array(pixels.length);
+  for (let p = 0; p < depth.length; p++) {
+    const odd = (depth[p] ?? 0) % 2 === 1;
+    if (odd === Boolean(bare && plate[p]))
+      ink[p * 4 + 3] = pixels[p * 4 + 3] ?? 0;
   }
   const cut = loadArt(traceRgba(ink, width, height, "balanced"), "k-");
   cache.set(art, cut);

@@ -1,6 +1,6 @@
 import { Resvg } from "@resvg/resvg-wasm";
-import { hasHoles, knockout } from "./knockout.ts";
-import { analyzeLayers, mapLayers } from "./layers.ts";
+import { bareIsGood, hasHoles, knockout } from "./knockout.ts";
+import { analyze, mapLayers } from "./layers.ts";
 import { type Art, DARK_BACKGROUND, type Scheme } from "./types.ts";
 
 const PAINT = /(\s(?:fill|stroke|stop-color)=")([^"]*)"/g;
@@ -91,13 +91,15 @@ function adjust(value: string, background: string, dark: boolean): string {
 }
 
 export function recolor(art: Art, scheme: Scheme): Art {
-  if (scheme === "white" || scheme === "black") {
-    const mono = scheme === "white" ? "#ffffff" : "#000000";
+  if (!scheme.startsWith("color")) {
+    const mono = scheme.startsWith("white") ? "#ffffff" : "#000000";
     const paint = (s: string) =>
       s.replace(PAINT, (_, head: string, value: string) =>
         value === "none" ? `${head}none"` : `${head}${mono}"`,
       );
-    const shape = hasHoles(art) ? knockout(art) : art;
+    const shape = hasHoles(art)
+      ? knockout(art, scheme.endsWith("noplate") && bareIsGood(art))
+      : art;
     return {
       ...shape,
       defs: paint(shape.defs.replace(GRADIENT, "")).trim(),
@@ -115,8 +117,8 @@ export function recolor(art: Art, scheme: Scheme): Art {
         `${head}${adjust(value, background, dark)}"`,
     );
   // Only what sits on the page is adjusted; a shape inside the logo keeps its own contrast.
-  const kept = analyzeLayers(art)
-    .filter((layer) => layer.keepsColor)
+  const kept = analyze(art)
+    .layers.filter((layer) => layer.keepsColor)
     .map((layer) => layer.tag);
   const defs = art.defs.replace(GRADIENT, (gradient) => {
     const id = /\sid="([^"]*)"/.exec(gradient)?.[1];
