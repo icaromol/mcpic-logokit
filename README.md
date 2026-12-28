@@ -45,6 +45,7 @@ SVG is the supported input. **PNG and JPEG are experimental.**
 
 - **Speed:** a kit usually takes a few seconds.
 - **Traced images** are reduced to at most 24 colours, so gradients become bands and fine detail can blur.
+- **EXIF orientation:** applied to PNG and JPEG; EXIF data whose orientation cannot be read reliably is refused.
 - **Removed backgrounds:** every pixel of the background colour becomes transparent, including white inside the artwork. A dark frame around the image can be read as the background. Fading or busy backgrounds are refused.
 - **Refused in SVG:** live `<text>` (convert to outlines), masks, filters, images and patterns.
 - **Gradients:** colour PDFs are skipped.
