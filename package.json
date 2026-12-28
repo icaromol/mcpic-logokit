@@ -28,6 +28,7 @@
     "check": "biome check --error-on-warnings . && tsc --build",
     "test": "vitest run --root . --testTimeout=60000",
     "build": "tsdown",
+    "ci:extra": "node scripts/check-kit.selftest.mjs && node scripts/e2e-kit.mjs && pnpm audit --audit-level=high",
     "prepack": "tsdown"
   },
   "devDependencies": {
