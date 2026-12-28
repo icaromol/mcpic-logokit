@@ -146,7 +146,7 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
 
 export const tools: ToolDefinition[] = [
   {
-    name: "logokit_export",
+    name: "logokit",
     title: "Export a brand kit",
     description:
       "Builds a brand kit from an SVG, PNG or JPEG icon and an optional wordmark (PNG and JPEG input is experimental): SVG, PNG, WebP and PDF in every layout and colour scheme (a logo with a label behind its content also gets white-noplate and black-noplate: the label dropped, the content kept), a favicon, app icons and a social preview, plus a zip. Runs offline and never overwrites.",

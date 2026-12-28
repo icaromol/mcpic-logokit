@@ -15,7 +15,7 @@ import { tools } from "../dist/mcp.js";
 const stage = process.argv[2];
 if (!["cut", "all", "labels", "letters", "broken", "params"].includes(stage))
   throw new Error("stage: cut, all, labels, letters, broken or params");
-const tool = tools.find((t) => t.name === "logokit_export");
+const tool = tools.find((t) => t.name === "logokit");
 const out = mkdtempSync(join(tmpdir(), "plate-"));
 let failures = 0;
 const report = (label, ok, detail = "") => {

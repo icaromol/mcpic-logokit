@@ -98,7 +98,7 @@ function when(target: string, action: () => Promise<unknown>) {
 const list = async (path: string) =>
   (await readdir(path, { recursive: true })).sort();
 
-describe("logokit_export cleanup", () => {
+describe("logokit cleanup", () => {
   test("keeps a zip that another writer created first", async () => {
     const out = join(dir, "zip-race");
     await mkdir(out);

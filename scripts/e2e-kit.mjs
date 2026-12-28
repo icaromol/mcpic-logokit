@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { tools } from "../dist/mcp.js";
 
-const tool = tools.find((t) => t.name === "logokit_export");
+const tool = tools.find((t) => t.name === "logokit");
 const out = mkdtempSync(join(tmpdir(), "logokit-"));
 const fixture = (file) => resolve("fixtures", file);
 let failures = 0;
