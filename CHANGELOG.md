@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/icaromol/mcpic-logokit/compare/v0.4.0...v0.4.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* correct logokit findings from PR [#5](https://github.com/icaromol/mcpic-logokit/issues/5) review ([#11](https://github.com/icaromol/mcpic-logokit/issues/11)) ([1b8e665](https://github.com/icaromol/mcpic-logokit/commit/1b8e665150121eb1bfaf5f988f3fba234ac02b80))
+
 ## [0.4.0](https://github.com/icaromol/mcpic-logokit/compare/v0.3.1...v0.4.0) (2026-12-28)
 
 
