@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -165,7 +166,13 @@ const corpus = resolve(asked || ".ralph-input");
 const skipped = new Set();
 const corpusFile = (file) => {
   const path = join(corpus, file);
-  if (existsSync(path)) return path;
+  // Only ENOENT means a missing file: ENOTDIR, EACCES and the like are thrown.
+  try {
+    statSync(path);
+    return path;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
   if (asked) report(`corpus file ${file}`, false, `missing in ${corpus}`);
   else if (!skipped.has(file)) {
     skipped.add(file);

@@ -131,7 +131,7 @@ export function recolor(art: Art, scheme: Scheme): Art {
     if (adjusted === gradient || !usedBy(false, ref)) return gradient;
     // Shared by both sides: the shape inside keeps the original, the page gets an adjusted copy.
     let copy = `${id}-page`;
-    while (art.defs.includes(`id="${copy}"`)) copy += "-page";
+    while (`${art.defs}${art.body}`.includes(`id="${copy}"`)) copy += "-page";
     copies.set(ref, `url(#${copy})`);
     return gradient + adjusted.replace(` id="${id}"`, ` id="${copy}"`);
   });

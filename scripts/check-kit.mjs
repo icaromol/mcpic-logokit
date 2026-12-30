@@ -28,14 +28,18 @@ const EXTENSIONS = ["svg", "png", "webp", "pdf"];
 const found = readdirSync(root, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile())
   .map((entry) => relative(root, join(entry.parentPath, entry.name)));
-// Each layout has the noplate versions or not; a lockup has them when both of its parts do.
+// Each layout has the noplate versions or not; a lockup has them when both of its parts
+// or when the other lockup already has them.
 const hasBare = (layout) =>
   BARE.some((scheme) =>
     EXTENSIONS.some((ext) =>
       found.includes(`${layout}/${name}-${layout}-${scheme}.${ext}`),
     ),
   );
-const lockupBare = hasBare("icon") && hasBare("wordmark");
+const lockupBare =
+  (hasBare("icon") && hasBare("wordmark")) ||
+  hasBare("horizontal") ||
+  hasBare("stacked");
 const expected = [];
 for (const layout of layouts) {
   const bare =

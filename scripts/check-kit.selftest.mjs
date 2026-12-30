@@ -190,6 +190,38 @@ console.log(
     ? "ok noplate in the kit name"
     : `FAIL noplate in the kit name\n${oddRun.stdout}${oddRun.stderr}`,
 );
+// A label on the icon only: both lockups have noplate versions, the wordmark has none.
+const lockup = join(work, "noplate-lockups", "demo");
+cpSync(good, lockup, { recursive: true });
+for (const layout of ["icon", "wordmark", "horizontal", "stacked"]) {
+  mkdirSync(join(lockup, layout), { recursive: true });
+  for (const file of readdirSync(join(good, "icon"))) {
+    const to = file.replace("icon", layout);
+    cpSync(join(good, "icon", file), join(lockup, layout, to));
+    if (layout !== "wordmark" && /-(white|black)\./.test(file))
+      cpSync(
+        join(good, "icon", file),
+        join(lockup, layout, to.replace(".", "-noplate.")),
+      );
+  }
+}
+for (const removed of [undefined, "horizontal", "stacked"]) {
+  const label = removed ? `no noplate in ${removed}` : "noplate lockups";
+  const dir = join(work, label.replaceAll(" ", "-"), "demo");
+  if (dir !== lockup) cpSync(lockup, dir, { recursive: true });
+  if (removed)
+    for (const file of readdirSync(join(dir, removed)))
+      if (file.includes("-noplate.")) unlinkSync(join(dir, removed, file));
+  zip(dir);
+  const run = spawnSync(process.execPath, ["scripts/check-kit.mjs", dir], {
+    encoding: "utf8",
+  });
+  const ok = run.status === (removed ? 1 : 0);
+  if (!ok) failures++;
+  console.log(
+    `${ok ? "ok" : "FAIL"} ${label}${ok ? "" : `\n${run.stdout}${run.stderr}`}`,
+  );
+}
 rmSync(work, { recursive: true, force: true });
 console.log(`selftest: ${failures} failure(s)`);
 process.exit(failures ? 1 : 0);
