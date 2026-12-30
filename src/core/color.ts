@@ -1,12 +1,14 @@
 import { Resvg } from "@resvg/resvg-wasm";
 import { bareIsGood, hasHoles, knockout } from "./knockout.ts";
-import { analyze, mapLayers } from "./layers.ts";
+import { analyze, type Layer, mapLayers, neighbours } from "./layers.ts";
 import { type Art, DARK_BACKGROUND, type Scheme } from "./types.ts";
 
 const PAINT = /(\s(?:fill|stroke|stop-color)=")([^"]*)"/g;
 const GRADIENT =
   /<(linearGradient|radialGradient)\b(?:[^>]*\/>|[\s\S]*?<\/\1>)/g;
 const MIN_CONTRAST = 3;
+/** Under this against the dark page a colour is ink: it turns light instead of being nudged up to the minimum. */
+const INK_CONTRAST = 1.5;
 // Chroma, not HSL saturation: saturation reads an off-white such as #eceef2 as coloured.
 const NEUTRAL_CHROMA = 0.1;
 const LIGHT_BACKGROUND = "#ffffff";
@@ -83,11 +85,54 @@ function adjust(value: string, background: string, dark: boolean): string {
   if ((Math.max(...rgb) - Math.min(...rgb)) / 255 < NEUTRAL_CHROMA)
     return dark ? "#ffffff" : LIGHT_NEUTRAL;
   const direction = dark ? 0.01 : -0.01;
-  for (let next = l + direction; next >= 0 && next <= 1; next += direction) {
+  // Mirrored lightness keeps ink light on a dark page, and apart from the colours that only needed a nudge.
+  const from =
+    dark && contrast(value, background) < INK_CONTRAST ? 1 - l : l + direction;
+  for (let next = from; next >= 0 && next <= 1; next += direction) {
     const candidate = toHex(fromHsl([h, s, next]));
     if (contrast(candidate, background) >= MIN_CONTRAST) return candidate;
   }
   return dark ? "#ffffff" : "#000000";
+}
+
+/**
+ * Shapes inside the logo keep their colour. The exception, on the dark schemes, is ink that reads against nothing
+ * around it (under 3:1 with every neighbour) and turned light reads against all of it. One ink shape that does read
+ * where it is (an outline, the dark side of a plate) means the logo draws with that darkness, so none is touched.
+ * Returns the rewritten tags by their position in the body.
+ */
+function lightenInk(art: Art, layers: Layer[]): Map<number, string> {
+  const lightened = new Map<number, string>();
+  for (const layer of layers) {
+    if (!layer.keepsColor) continue;
+    let around: string[] | undefined;
+    let reads = false;
+    const tag = layer.tag.replace(
+      PAINT,
+      (whole, head: string, value: string): string => {
+        if (
+          !parseHex(value) ||
+          contrast(value, DARK_BACKGROUND) >= INK_CONTRAST
+        )
+          return whole;
+        around ??= neighbours(art, layer);
+        if (around.length === 0) return whole;
+        const against = (color: string) => (other: string) =>
+          contrast(color, other) >= MIN_CONTRAST;
+        if (around.some(against(value))) {
+          reads = true;
+          return whole;
+        }
+        const light = [adjust(value, DARK_BACKGROUND, true), "#ffffff"].find(
+          (color) => around?.every(against(color)),
+        );
+        return light ? `${head}${light}"` : whole;
+      },
+    );
+    if (reads) return new Map();
+    if (tag !== layer.tag) lightened.set(layer.at, tag);
+  }
+  return lightened;
 }
 
 export function recolor(art: Art, scheme: Scheme): Art {
@@ -135,9 +180,10 @@ export function recolor(art: Art, scheme: Scheme): Art {
     copies.set(ref, `url(#${copy})`);
     return gradient + adjusted.replace(` id="${id}"`, ` id="${copy}"`);
   });
+  const ink = dark ? lightenInk(art, layers) : new Map<number, string>();
   const body = mapLayers(art, (layer) =>
     layer.keepsColor
-      ? layer.tag
+      ? (ink.get(layer.at) ?? layer.tag)
       : paint(layer.tag).replace(
           /url\(#[^)]*\)/g,
           (ref) => copies.get(ref) ?? ref,

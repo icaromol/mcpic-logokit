@@ -13,6 +13,8 @@ export type Layer = {
   at: number;
   /** On a plate, or the plate itself: its colour is what makes the logo readable. */
   keepsColor: boolean;
+  /** Pixels where a shape that keeps its colour is what shows, not covered by later shapes. */
+  shows: number[];
 };
 
 export type Analysis = {
@@ -28,6 +30,9 @@ export type Analysis = {
 };
 
 type Shape = { tag: string; at: number; open: string[] };
+
+const wrap = (shape: Shape) =>
+  `${shape.open.join("")}${shape.tag}${"</g>".repeat(shape.open.length)}`;
 
 function shapes(body: string): Shape[] {
   const open: string[] = [];
@@ -68,28 +73,69 @@ export function analyze(art: Art): Analysis {
   const { depth, plate } = findRegions(pixels, width, height);
   const carries = depth.some((level) => level % 2 === 1);
   const layers = shapes(art.body).map((shape): Layer => {
-    if (!carries) return { tag: shape.tag, at: shape.at, keepsColor: false };
-    const alone = render(
-      art,
-      `${shape.open.join("")}${shape.tag}${"</g>".repeat(shape.open.length)}`,
-    ).pixels;
+    const hidden = {
+      tag: shape.tag,
+      at: shape.at,
+      keepsColor: false,
+      shows: [],
+    };
+    if (!carries) return hidden;
+    const alone = render(art, wrap(shape)).pixels;
     let area = 0;
     let carried = 0;
+    const shows: number[] = [];
     for (let p = 0; p < plate.length; p++) {
       if ((alone[p * 4 + 3] ?? 0) < 128) continue;
       area++;
       carried += plate[p] ?? 0;
+      const i = p * 4;
+      if (
+        (alone[i + 3] ?? 0) >= 250 &&
+        pixels[i] === alone[i] &&
+        pixels[i + 1] === alone[i + 1] &&
+        pixels[i + 2] === alone[i + 2]
+      )
+        shows.push(p);
     }
-    return {
-      tag: shape.tag,
-      at: shape.at,
-      keepsColor: area > 0 && carried / area > PLATE_MAJORITY,
-    };
+    const keepsColor = area > 0 && carried / area > PLATE_MAJORITY;
+    return keepsColor ? { ...hidden, keepsColor, shows } : hidden;
   });
 
   const analysis = { layers, pixels, width, height, depth, plate };
   cache.set(art, analysis);
   return analysis;
+}
+
+/** Least share of a shape's border that a colour must take to count as one of its neighbours. */
+const NEIGHBOUR_SHARE = 0.05;
+
+/** The colours painted right around what shows of a layer's shape, as hex. */
+export function neighbours(art: Art, layer: Layer): string[] {
+  const { pixels, width } = analyze(art);
+  const size = pixels.length / 4;
+  // 1: the shape shows here. 2: already counted.
+  const seen = new Uint8Array(size);
+  for (const p of layer.shows) seen[p] = 1;
+  const counts = new Map<string, number>();
+  let total = 0;
+  const count = (p: number) => {
+    if (p < 0 || p >= size || seen[p] || (pixels[p * 4 + 3] ?? 0) < 250) return;
+    seen[p] = 2;
+    const hex = `#${[0, 1, 2].map((c) => (pixels[p * 4 + c] ?? 0).toString(16).padStart(2, "0")).join("")}`;
+    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+    total++;
+  };
+  // Two pixels out, past the blend of the edge.
+  for (const p of layer.shows) {
+    const x = p % width;
+    if (x > 1) count(p - 2);
+    if (x < width - 2) count(p + 2);
+    count(p - 2 * width);
+    count(p + 2 * width);
+  }
+  return [...counts]
+    .filter(([, count]) => count >= total * NEIGHBOUR_SHARE)
+    .map(([hex]) => hex);
 }
 
 /** Rewrites each `<path>` tag of the body. */

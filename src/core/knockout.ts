@@ -1,6 +1,7 @@
 import { traceRgba } from "@mcpic/svgify";
 import { analyze } from "./layers.ts";
 import { loadArt } from "./load.ts";
+import { SOLID_ALPHA } from "./regions.ts";
 import type { Art } from "./types.ts";
 
 const cuts = new WeakMap<Art, Art>();
@@ -25,7 +26,7 @@ export function bareIsGood(art: Art): boolean {
 }
 
 function measureBare(art: Art): boolean {
-  const { pixels, depth, plate, width, height } = analyze(art);
+  const { depth, plate, width, height } = analyze(art);
   const size = width * height;
   const content = new Uint8Array(size);
   let platePixels = 0;
@@ -33,7 +34,7 @@ function measureBare(art: Art): boolean {
   for (let p = 0; p < size; p++) {
     if (!plate[p]) continue;
     platePixels++;
-    if ((pixels[p * 4 + 3] ?? 0) > 0 && (depth[p] ?? 0) % 2 === 1) {
+    if ((depth[p] ?? 0) % 2 === 1) {
       content[p] = 1;
       contentPixels++;
     }
@@ -80,8 +81,10 @@ export function knockout(art: Art, bare = false): Art {
   const ink = new Uint8Array(pixels.length);
   for (let p = 0; p < depth.length; p++) {
     const odd = (depth[p] ?? 0) % 2 === 1;
-    if (odd === Boolean(bare && plate[p]))
-      ink[p * 4 + 3] = pixels[p * 4 + 3] ?? 0;
+    if (odd !== Boolean(bare && plate[p])) continue;
+    const alpha = pixels[p * 4 + 3] ?? 0;
+    // A see-through hole deeper than the plate is inked whole: it was enclosed by a shape that is now cut.
+    ink[p * 4 + 3] = alpha < SOLID_ALPHA && depth[p] ? 255 : alpha;
   }
   const cut = loadArt(traceRgba(ink, width, height, "balanced"), "k-");
   cache.set(art, cut);
