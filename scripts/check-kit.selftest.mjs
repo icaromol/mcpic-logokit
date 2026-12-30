@@ -6,12 +6,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { zipSync } from "fflate";
 
@@ -100,7 +101,7 @@ function zip(dir) {
   for (const e of readdirSync(dir, { recursive: true, withFileTypes: true }))
     if (e.isFile()) {
       const path = join(e.parentPath, e.name);
-      entries[`demo/${relative(dir, path)}`] = new Uint8Array(
+      entries[`${basename(dir)}/${relative(dir, path)}`] = new Uint8Array(
         readFileSync(path),
       );
     }
@@ -141,6 +142,8 @@ const defects = {
       png(640, 640, "#7cc4ff", "#0f1115"),
     ),
   "wrong ico": (d) => writeFileSync(join(d, "favicon.ico"), Buffer.alloc(6)),
+  "half a noplate set": (d) =>
+    cpSync(icon(d, "white", "svg"), icon(d, "white-noplate", "svg")),
   "stale zip": null,
 };
 
@@ -167,6 +170,26 @@ for (const [label, plant] of Object.entries(defects)) {
     `${ok ? "ok" : "FAIL"} ${label}${ok ? "" : `\n${run.stdout}${run.stderr}`}`,
   );
 }
+// A kit name may hold "-noplate." without the kit having noplate versions.
+const odd = join(work, "odd-name", "brand-noplate.test");
+cpSync(good, odd, { recursive: true });
+for (const file of readdirSync(join(odd, "icon")))
+  renameSync(
+    join(odd, "icon", file),
+    join(odd, "icon", file.replace("demo", "brand-noplate.test")),
+  );
+zip(odd);
+const oddRun = spawnSync(
+  process.execPath,
+  ["scripts/check-kit.mjs", odd, "--icon-only"],
+  { encoding: "utf8" },
+);
+if (oddRun.status !== 0) failures++;
+console.log(
+  oddRun.status === 0
+    ? "ok noplate in the kit name"
+    : `FAIL noplate in the kit name\n${oddRun.stdout}${oddRun.stderr}`,
+);
 rmSync(work, { recursive: true, force: true });
 console.log(`selftest: ${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

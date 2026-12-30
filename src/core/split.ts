@@ -62,11 +62,64 @@ function contains(points: Point[], [x, y]: Point): boolean {
   return inside;
 }
 
-function pieces(tag: string): string[] {
+type Bounds = [number, number, number, number];
+type Edge = [Point, Point];
+
+function boundsOf(points: Point[]): Bounds {
+  const bounds: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    bounds[0] = Math.min(bounds[0], x);
+    bounds[1] = Math.min(bounds[1], y);
+    bounds[2] = Math.max(bounds[2], x);
+    bounds[3] = Math.max(bounds[3], y);
+  }
+  return bounds;
+}
+
+const meet = (a: Bounds, b: Bounds) =>
+  a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+
+const side = ([ax, ay]: Point, [bx, by]: Point, [x, y]: Point) => {
+  const cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  return Math.abs(cross) < 1e-9 ? 0 : Math.sign(cross);
+};
+
+/** Whether the two outlines cross or touch. */
+function crosses(a: Point[], b: Point[]): boolean {
+  const boxA = boundsOf(a);
+  const boxB = boundsOf(b);
+  if (!meet(boxA, boxB)) return false;
+  const near = (points: Point[], box: Bounds) =>
+    points
+      .map((p, i): Edge => [p, points[(i + 1) % points.length] as Point])
+      .filter((edge) => meet(boundsOf(edge), box));
+  const others = near(b, boxA);
+  return near(a, boxB).some((e) =>
+    others.some(
+      (f) =>
+        meet(boundsOf(e), boundsOf(f)) &&
+        side(...e, f[0]) * side(...e, f[1]) <= 0 &&
+        side(...f, e[0]) * side(...f, e[1]) <= 0,
+    ),
+  );
+}
+
+/** Ids of gradients sized by the box of the shape that uses them: splitting the shape would change them. */
+function boxGradients(defs: string): Set<string> {
+  const tags = defs.match(/<(?:linear|radial)Gradient\b[^>]*>/g) ?? [];
+  return new Set(
+    tags
+      .filter((tag) => !tag.includes('gradientUnits="userSpaceOnUse"'))
+      .map((tag) => /\sid="([^"]*)"/.exec(tag)?.[1] ?? ""),
+  );
+}
+
+function pieces(tag: string, boxed: Set<string>): string[] {
   const d = /\sd="([^"]*)"/.exec(tag)?.[1];
   const subpaths = d?.match(/M[^M]*/g);
   if (!d || !subpaths || subpaths.length < 2) return [tag];
-
+  const paints = tag.matchAll(/\s(?:fill|stroke)="url\(#([^)"]*)\)/g);
+  if ([...paints].some((paint) => boxed.has(paint[1] ?? ""))) return [tag];
   const evenOdd = /\sfill-rule="evenodd"/.test(tag);
   const contours = subpaths.map((text): Contour => {
     const points = flatten(text);
@@ -96,32 +149,45 @@ function pieces(tag: string): string[] {
     );
   const filled = (w: number) => (evenOdd ? w % 2 !== 0 : w !== 0);
 
-  const owner = new Map<number, number>();
-  const outsideIn = [...contours.entries()].sort(
-    (a, b) => a[1].parents.length - b[1].parents.length,
-  );
-  for (const [i, c] of outsideIn) {
-    const outside = winding(c.parents);
-    const inside = outside + (evenOdd ? 1 : Math.sign(c.area));
-    if (filled(outside) && !filled(inside)) {
-      const holder = c.parents.findLast((j) => !owner.has(j));
-      if (holder !== undefined) owner.set(i, holder);
+  // Contours whose fill interacts stay in one path: one drawn over filled ground, or two that cross.
+  const group = contours.map((_, i) => i);
+  const root = (i: number): number => {
+    const up = group[i] as number;
+    if (up === i) return i;
+    group[i] = root(up);
+    return group[i] as number;
+  };
+  const join = (i: number, j: number) => {
+    group[root(i)] = root(j);
+  };
+  for (const [i, c] of contours.entries()) {
+    const parent = c.parents.at(-1);
+    if (parent !== undefined && filled(winding(c.parents))) join(i, parent);
+  }
+  for (const [i, a] of contours.entries()) {
+    for (let j = i + 1; j < contours.length; j++) {
+      if (root(i) !== root(j) && crosses(a.points, contours[j]?.points ?? []))
+        join(i, j);
     }
   }
 
-  const out: string[] = [];
-  for (const [i] of contours.entries()) {
-    if (owner.has(i)) continue;
-    const own = contours
-      .flatMap((c, j) => (j === i || owner.get(j) === i ? [c.text] : []))
-      .join(" ");
-    const piece = tag.replace(/\sd="[^"]*"/, ` d="${own}"`);
-    out.push(out.length === 0 ? piece : piece.replace(/\sid="[^"]*"/, ""));
+  const joined = new Map<number, string[]>();
+  for (const [i, c] of contours.entries()) {
+    const own = joined.get(root(i));
+    if (own) own.push(c.text);
+    else joined.set(root(i), [c.text]);
   }
-  return out;
+  return [...joined.values()].map((own, i) => {
+    const piece = tag.replace(/\sd="[^"]*"/, ` d="${own.join(" ")}"`);
+    return i === 0 ? piece : piece.replace(/\sid="[^"]*"/, "");
+  });
 }
 
-/** Writes each separate piece of a path (an outer contour with its own holes) as its own `<path>`. */
-export function splitPaths(body: string): string {
-  return body.replace(PATH_TAG, (tag) => pieces(tag).join(""));
+/**
+ * Writes each separate piece of a path (contours whose fill does not interact) as its own `<path>`.
+ * `defs` holds the gradients the paths may use.
+ */
+export function splitPaths(body: string, defs = ""): string {
+  const boxed = boxGradients(defs);
+  return body.replace(PATH_TAG, (tag) => pieces(tag, boxed).join(""));
 }

@@ -124,6 +124,22 @@ test("the kit has the noplate versions only when there is a plate", async () => 
   expect(await names(disc)).toEqual([]);
 });
 
+test("an art that cannot be separated only costs its own layouts the noplate versions", async () => {
+  const specks = Array.from(
+    { length: 42 },
+    (_, i) =>
+      `<rect x="${12 + (i % 7) * 11}" y="${14 + Math.floor(i / 7) * 12}" width="5" height="5" fill="#ffffff"/>`,
+  ).join("");
+  const { files } = await buildKit({
+    name: "t",
+    icon: svg(disc + mark),
+    wordmark: svg(disc + specks),
+  });
+  const bare = files.map((f) => f.path).filter((p) => p.includes("noplate"));
+  expect(bare).toHaveLength(8);
+  expect(bare.every((p) => p.startsWith("icon/"))).toBe(true);
+});
+
 test("withoutLabel false makes no noplate versions and says so", async () => {
   const { files, warnings } = await buildKit({
     name: "t",
