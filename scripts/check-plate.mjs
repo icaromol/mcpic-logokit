@@ -1,10 +1,12 @@
-// Gate for plates (labels) behind content. Run after `pnpm build`: node scripts/check-plate.mjs regions|cut|all
+// Gate for plates (labels) behind content. Run after `pnpm build`: node scripts/check-plate.mjs <stage>
+// Real logos come from LOGOKIT_CORPUS (default .ralph-input, not versioned): see CONTRIBUTING.md.
 import {
   existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -158,10 +160,29 @@ for (const [name, body] of Object.entries({
     );
 }
 
-const examen = resolve(".ralph-input", "examen.png");
-if (!existsSync(examen)) throw new Error(".ralph-input/examen.png is missing");
+// Without a corpus its checks are listed as skipped; a corpus that was asked for must be complete.
+const asked = process.env.LOGOKIT_CORPUS;
+const corpus = resolve(asked || ".ralph-input");
+const skipped = new Set();
+const corpusFile = (file) => {
+  const path = join(corpus, file);
+  // Only ENOENT means a missing file: ENOTDIR, EACCES and the like are thrown.
+  try {
+    statSync(path);
+    return path;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (asked) report(`corpus file ${file}`, false, `missing in ${corpus}`);
+  else if (!skipped.has(file)) {
+    skipped.add(file);
+    console.log(`SKIP ${file}: missing in ${corpus}`);
+  }
+};
+
+const examen = corpusFile("examen.png");
 const started = Date.now();
-if (await run("examen", examen)) {
+if (examen && (await run("examen", examen))) {
   report("examen under 30 s", Date.now() - started < 30_000);
   const image = await loadImage(
     readFileSync(join(out, "examen", "icon", "examen-icon-white.png")),
@@ -233,7 +254,8 @@ if (["labels", "letters", "broken", "params"].includes(stage)) {
   ];
   for (const file of [...labels, ...others]) {
     const name = `r-${file.replace(".", "-")}`;
-    if (!(await run(name, resolve(".ralph-input", file)))) continue;
+    const input = corpusFile(file);
+    if (!input || !(await run(name, input))) continue;
     const want = labels.includes(file);
     const got = files(name).length > 0;
     report(`${file}: ${want ? "has a label" : "has no label"}`, got === want);
@@ -259,29 +281,31 @@ if (["letters", "broken", "params"].includes(stage)) {
       onLabel.join(),
     );
   }
-  const image = await loadImage(
-    readFileSync(
-      join(out, "r-examen-png", "icon", "r-examen-png-icon-color-light.png"),
-    ),
-  );
-  const canvas = createCanvas(image.width, image.height);
-  const context = canvas.getContext("2d");
-  context.drawImage(image, 0, 0);
-  const { data } = context.getImageData(0, 0, image.width, image.height);
-  let white = 0;
-  for (let i = 0; i < data.length; i += 4)
-    if (
-      data[i] > 225 &&
-      data[i + 1] > 225 &&
-      data[i + 2] > 225 &&
-      data[i + 3] === 255
-    )
-      white++;
-  report(
-    "examen color-light: .ME stays white on the label",
-    white > 2000,
-    `${white} px`,
-  );
+  if (examen) {
+    const image = await loadImage(
+      readFileSync(
+        join(out, "r-examen-png", "icon", "r-examen-png-icon-color-light.png"),
+      ),
+    );
+    const canvas = createCanvas(image.width, image.height);
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    let white = 0;
+    for (let i = 0; i < data.length; i += 4)
+      if (
+        data[i] > 225 &&
+        data[i + 1] > 225 &&
+        data[i + 2] > 225 &&
+        data[i + 3] === 255
+      )
+        white++;
+    report(
+      "examen color-light: .ME stays white on the label",
+      white > 2000,
+      `${white} px`,
+    );
+  }
 }
 
 if (stage === "broken" || stage === "params") {
@@ -294,14 +318,16 @@ if (stage === "broken" || stage === "params") {
     "codearsenal.png",
   ]) {
     const name = `b-${file.replace(".", "-")}`;
-    if (await run(name, resolve(".ralph-input", file)))
+    const input = corpusFile(file);
+    if (input && (await run(name, input)))
       report(
         `${file}: no broken noplate files`,
         files(name).length === 0,
         `${files(name).length}`,
       );
   }
-  if (await run("vz", resolve(".ralph-input", "vonzipper.png"))) {
+  const vonzipper = corpusFile("vonzipper.png");
+  if (vonzipper && (await run("vz", vonzipper))) {
     const image = await loadImage(
       readFileSync(join(out, "vz", "icon", "vz-icon-color-light.png")),
     );
@@ -360,5 +386,6 @@ if (stage === "params") {
 }
 
 rmSync(out, { recursive: true, force: true });
-console.log(`check-plate ${stage}: ${failures} failure(s)`);
+const note = skipped.size ? `, ${skipped.size} corpus file(s) SKIPPED` : "";
+console.log(`check-plate ${stage}: ${failures} failure(s)${note}`);
 process.exit(failures ? 1 : 0);

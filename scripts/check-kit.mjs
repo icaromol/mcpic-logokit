@@ -23,23 +23,39 @@ const fail = (file, message) => errors.push(`${file}: ${message}`);
 const layouts = iconOnly
   ? ["icon"]
   : ["icon", "wordmark", "horizontal", "stacked"];
+const BARE = ["white-noplate", "black-noplate"];
+const EXTENSIONS = ["svg", "png", "webp", "pdf"];
+const found = readdirSync(root, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => relative(root, join(entry.parentPath, entry.name)));
+// Each layout has the noplate versions or not; a lockup has them when both of its parts
+// or when the other lockup already has them.
+const hasBare = (layout) =>
+  BARE.some((scheme) =>
+    EXTENSIONS.some((ext) =>
+      found.includes(`${layout}/${name}-${layout}-${scheme}.${ext}`),
+    ),
+  );
+const lockupBare =
+  (hasBare("icon") && hasBare("wordmark")) ||
+  hasBare("horizontal") ||
+  hasBare("stacked");
 const expected = [];
-if (readdirSync(root, { recursive: true }).some((f) => f.includes("-noplate.")))
-  SCHEMES.push("white-noplate", "black-noplate");
-for (const layout of layouts)
-  for (const scheme of SCHEMES)
-    for (const ext of ["svg", "png", "webp", "pdf"]) {
+for (const layout of layouts) {
+  const bare =
+    hasBare(layout) ||
+    (lockupBare && (layout === "horizontal" || layout === "stacked"));
+  for (const scheme of bare ? [...SCHEMES, ...BARE] : SCHEMES)
+    for (const ext of EXTENSIONS) {
       const color = scheme.startsWith("color");
       if (ext === "pdf" && gradient && color) continue;
       expected.push(`${layout}/${name}-${layout}-${scheme}.${ext}`);
     }
+}
 expected.push("favicon.ico", "social-preview.png");
 for (const size of [180, 192, 400, 512])
   expected.push(`icons/icon-${size}.png`);
 
-const found = readdirSync(root, { recursive: true, withFileTypes: true })
-  .filter((entry) => entry.isFile())
-  .map((entry) => relative(root, join(entry.parentPath, entry.name)));
 for (const file of expected) if (!found.includes(file)) fail(file, "missing");
 for (const file of found)
   if (!expected.includes(file)) fail(file, "unexpected file");
@@ -106,7 +122,8 @@ function difference(a, b) {
 
 for (const file of expected.filter((f) => found.includes(f))) {
   const bytes = readFileSync(join(root, file));
-  const scheme = SCHEMES.find((s) => file.includes(`-${s}.`));
+  const stem = file.replace(/\.[a-z]+$/, "");
+  const scheme = [...SCHEMES, ...BARE].find((s) => stem.endsWith(`-${s}`));
   const mono = { white: "#ffffff", black: "#000000" }[
     scheme?.replace("-noplate", "")
   ];

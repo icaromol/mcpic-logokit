@@ -7,6 +7,7 @@ import { loadArt } from "./load.ts";
 import { toPdf } from "./pdf.ts";
 import { toPng, toWebp } from "./raster.ts";
 import {
+  type Art,
   DARK_BACKGROUND,
   type Kit,
   type KitFile,
@@ -67,13 +68,21 @@ export async function buildKit(input: {
   }
 
   const layouts: readonly Layout[] = wordmark ? LAYOUTS : ["icon"];
-  const bare =
-    withoutLabel &&
-    [icon, wordmark].some((art) => art && hasHoles(art) && bareIsGood(art));
-  const schemes: readonly Scheme[] = bare
-    ? [...SCHEMES, ...NOPLATE_SCHEMES]
-    : SCHEMES;
   for (const layout of layouts) {
+    const drawn =
+      layout === "icon"
+        ? [icon]
+        : layout === "wordmark"
+          ? [wordmark]
+          : [icon, wordmark];
+    const plated = drawn.filter(
+      (art): art is Art => art !== undefined && hasHoles(art),
+    );
+    const bare =
+      withoutLabel && plated.length > 0 && plated.every((a) => bareIsGood(a));
+    const schemes: readonly Scheme[] = bare
+      ? [...SCHEMES, ...NOPLATE_SCHEMES]
+      : SCHEMES;
     for (const scheme of schemes) {
       const composed = compose(layout, scheme, name, icon, wordmark);
       const base = `${layout}/${name}-${layout}-${scheme}`;

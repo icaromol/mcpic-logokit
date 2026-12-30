@@ -35,7 +35,7 @@ The name `logokit` ships with the next release and is not published on npm yet.
 It writes `<output_dir>/<name>/` and `<name>.zip`:
 
 - layouts `icon`, `wordmark`, `horizontal`, `stacked`
-- schemes `color-on-dark`, `color-dark`, `color-light`, `white`, `black`, and `white-noplate`, `black-noplate` when the icon or wordmark has a label behind its content
+- schemes `color-on-dark`, `color-dark`, `color-light`, `white`, `black`, and `white-noplate`, `black-noplate` when a layout has a label behind its content. A layout gets them only if every labelled art in it separates cleanly: they are omitted, with a warning, when the content is too small or splits into too many parts
 - each as `.svg`, `.png`, `.webp` and `.pdf`
 - `favicon.ico`, `icons/icon-{180,192,400,512}.png`, `social-preview.png` (1280x640)
 

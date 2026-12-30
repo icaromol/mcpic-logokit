@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { Resvg } from "@resvg/resvg-wasm";
 import { beforeAll, describe, expect, test } from "vitest";
 import { loadCodecs } from "../mcp/codecs.ts";
 import { contrast, losesDetail, recolor } from "./color.ts";
@@ -160,3 +161,21 @@ test("an off-white counts as neutral on the light background", () => {
   };
   expect(recolor(art, "color-light").body).toContain('fill="#0f1115"');
 });
+
+test.each(["", ' id="g-page"'])(
+  "a gradient shared by a shape on a label and one on the page is adjusted only for the page%s",
+  (baseId) => {
+    const input = loadArt(
+      `<svg ${NS} viewBox="0 0 100 100"><defs><linearGradient id="g"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#f0f0f0"/></linearGradient></defs><rect${baseId} x="5" y="10" width="70" height="80" fill="#54672d"/><rect x="25" y="35" width="30" height="30" fill="url(#g)"/><rect x="80" y="40" width="15" height="15" fill="url(#g)"/></svg>`,
+      "t-",
+    );
+    const out = recolor(input, "color-light");
+    const { pixels, width } = new Resvg(
+      `<svg ${NS} viewBox="0 0 100 100" width="100"><defs>${out.defs}</defs>${out.body}</svg>`,
+    ).render();
+    const red = (x: number, y: number) => pixels[(y * width + x) * 4] ?? 0;
+    expect(red(40, 50)).toBeGreaterThan(230);
+    expect(red(87, 47)).toBeLessThan(80);
+    expect(pixels[(47 * width + 87) * 4 + 3]).toBe(255);
+  },
+);

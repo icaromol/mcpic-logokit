@@ -56,7 +56,7 @@ export function loadArt(
       .replace(/href="#/g, `href="#${idPrefix}`);
 
   const moved = minX !== 0 || minY !== 0;
-  const paths = perLetterColors ? splitPaths(body) : body;
+  const paths = perLetterColors ? splitPaths(body, defs) : body;
   return {
     width,
     height,

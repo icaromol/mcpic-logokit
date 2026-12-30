@@ -62,9 +62,33 @@ describe("splitPaths", () => {
     ]);
   });
 
-  test("a same-direction contour inside is not a hole (non-zero)", () => {
+  test("a same-direction contour inside stays in the path (non-zero)", () => {
     const body = path(`${square(0, 0, 10)} ${square(2, 2, 4)}`);
-    expect(ds(splitPaths(body))).toEqual([square(0, 0, 10), square(2, 2, 4)]);
+    expect(ds(splitPaths(body))).toEqual([
+      `${square(0, 0, 10)} ${square(2, 2, 4)}`,
+    ]);
+  });
+
+  test.each([
+    ["nested, same direction", square(10, 10, 80), square(30, 30, 40), ""],
+    [
+      "overlapping, even-odd",
+      square(10, 10, 50),
+      square(35, 35, 50),
+      'fill-rule="evenodd"',
+    ],
+    [
+      "overlapping, opposite directions",
+      square(10, 10, 50),
+      square(35, 35, 50, true),
+      "",
+    ],
+  ])("contours %s paint as before", (_, a, b, rule) => {
+    const body = path(`${a} ${b}`, `fill-opacity="0.5" ${rule}`);
+    const draw = (shapes: string) =>
+      alpha(`<svg ${NS} viewBox="0 0 100 100">${shapes}</svg>`);
+    expect(ds(splitPaths(body))).toHaveLength(1);
+    expect(draw(splitPaths(body))).toEqual(draw(body));
   });
 
   test("keeps the other attributes of every piece", () => {
@@ -96,6 +120,21 @@ describe("splitPaths", () => {
 });
 
 describe("loadArt", () => {
+  test.each([
+    ["objectBoundingBox", "", 1],
+    ["userSpaceOnUse", 'gradientUnits="userSpaceOnUse" x2="100"', 2],
+  ])("a %s gradient paints as before", (_, units, count) => {
+    const svg = `<svg ${NS} viewBox="0 0 100 40"><defs><linearGradient id="g" ${units}><stop stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs><path fill="url(#g)" d="${square(10, 10, 20)} ${square(60, 10, 20)}"/></svg>`;
+    const art = loadArt(svg, "p-");
+    expect(art.body.match(/<path/g)).toHaveLength(count);
+    const draw = (source: string) => new Resvg(source).render().pixels;
+    expect(
+      draw(
+        `<svg ${NS} viewBox="0 0 100 40"><defs>${art.defs}</defs>${art.body}</svg>`,
+      ),
+    ).toEqual(draw(svg));
+  });
+
   test("splits a path into its pieces without changing the picture", () => {
     const svg = `<svg ${NS} viewBox="0 0 40 20"><path fill-rule="evenodd" fill="#123456" d="${square(0, 0, 10)} ${square(2, 2, 4)} ${square(20, 0, 10)}"/></svg>`;
     const art = loadArt(svg, "p-");

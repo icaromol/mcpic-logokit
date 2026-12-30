@@ -117,17 +117,31 @@ export function recolor(art: Art, scheme: Scheme): Art {
         `${head}${adjust(value, background, dark)}"`,
     );
   // Only what sits on the page is adjusted; a shape inside the logo keeps its own contrast.
-  const kept = analyze(art)
-    .layers.filter((layer) => layer.keepsColor)
-    .map((layer) => layer.tag);
+  const { layers } = analyze(art);
+  const usedBy = (keepsColor: boolean, ref: string) =>
+    layers.some(
+      (layer) => layer.keepsColor === keepsColor && layer.tag.includes(ref),
+    );
+  const copies = new Map<string, string>();
   const defs = art.defs.replace(GRADIENT, (gradient) => {
     const id = /\sid="([^"]*)"/.exec(gradient)?.[1];
-    return kept.some((tag) => tag.includes(`url(#${id})`))
-      ? gradient
-      : paint(gradient);
+    const ref = `url(#${id})`;
+    const adjusted = paint(gradient);
+    if (!usedBy(true, ref)) return adjusted;
+    if (adjusted === gradient || !usedBy(false, ref)) return gradient;
+    // Shared by both sides: the shape inside keeps the original, the page gets an adjusted copy.
+    let copy = `${id}-page`;
+    while (`${art.defs}${art.body}`.includes(`id="${copy}"`)) copy += "-page";
+    copies.set(ref, `url(#${copy})`);
+    return gradient + adjusted.replace(` id="${id}"`, ` id="${copy}"`);
   });
   const body = mapLayers(art, (layer) =>
-    layer.keepsColor ? layer.tag : paint(layer.tag),
+    layer.keepsColor
+      ? layer.tag
+      : paint(layer.tag).replace(
+          /url\(#[^)]*\)/g,
+          (ref) => copies.get(ref) ?? ref,
+        ),
   );
   return { ...art, defs, body };
 }
