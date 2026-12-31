@@ -1,12 +1,22 @@
 import { Resvg } from "@resvg/resvg-wasm";
 import { bareIsGood, hasHoles, knockout } from "./knockout.ts";
-import { analyze, mapLayers } from "./layers.ts";
+import {
+  analyze,
+  type Layer,
+  mapLayers,
+  neighbours,
+  solid,
+  solidNeighbours,
+  surroundings,
+} from "./layers.ts";
 import { type Art, DARK_BACKGROUND, type Scheme } from "./types.ts";
 
 const PAINT = /(\s(?:fill|stroke|stop-color)=")([^"]*)"/g;
 const GRADIENT =
   /<(linearGradient|radialGradient)\b(?:[^>]*\/>|[\s\S]*?<\/\1>)/g;
 const MIN_CONTRAST = 3;
+/** Under this against the dark page a colour is ink: it turns light instead of being nudged up to the minimum. */
+const INK_CONTRAST = 1.5;
 // Chroma, not HSL saturation: saturation reads an off-white such as #eceef2 as coloured.
 const NEUTRAL_CHROMA = 0.1;
 const LIGHT_BACKGROUND = "#ffffff";
@@ -76,18 +86,89 @@ function fromHsl([h, s, l]: Rgb): Rgb {
   return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
 }
 
-function adjust(value: string, background: string, dark: boolean): string {
+const readsOn = (color: string) => (other: string) =>
+  contrast(color, other) >= MIN_CONTRAST;
+
+/** The colours a `fill` or `stroke` value puts on screen: its own, or the stops of the gradient it points at. */
+function colorsOf(value: string, defs: string): string[] {
+  const id = /^url\(#([^)]*)\)$/.exec(value)?.[1];
+  if (!id) return [value];
+  const gradient = defs
+    .match(GRADIENT)
+    ?.find((tag) => / id="([^"]*)"/.exec(tag)?.[1] === id);
+  return Array.from(gradient?.matchAll(PAINT) ?? [], (m) => m[2] as string);
+}
+
+/** `beside` gives the colours that may touch the shape, given the light colour its ink would turn into. */
+function adjust(
+  value: string,
+  background: string,
+  dark: boolean,
+  beside?: (light: string) => string[],
+): string {
   const rgb = parseHex(value);
   if (!rgb || contrast(value, background) >= MIN_CONTRAST) return value;
   const [h, s, l] = toHsl(rgb);
   if ((Math.max(...rgb) - Math.min(...rgb)) / 255 < NEUTRAL_CHROMA)
     return dark ? "#ffffff" : LIGHT_NEUTRAL;
   const direction = dark ? 0.01 : -0.01;
-  for (let next = l + direction; next >= 0 && next <= 1; next += direction) {
-    const candidate = toHex(fromHsl([h, s, next]));
-    if (contrast(candidate, background) >= MIN_CONTRAST) return candidate;
+  const from = (start: number) => {
+    for (let next = start; next >= 0 && next <= 1; next += direction) {
+      const candidate = toHex(fromHsl([h, s, next]));
+      if (contrast(candidate, background) >= MIN_CONTRAST) return candidate;
+    }
+    return dark ? "#ffffff" : "#000000";
+  };
+  if (!dark || contrast(value, background) >= INK_CONTRAST)
+    return from(l + direction);
+  // Mirrored lightness keeps ink light on a dark page, and apart from the colours that only needed a nudge.
+  const light = from(1 - l);
+  // An outline around white must still read against it. If light does not read against all of those, the tone
+  // with the better worst contrast against them wins.
+  const against = beside?.(light).filter(readsOn(value)) ?? [];
+  if (against.every(readsOn(light))) return light;
+  const nudged = from(l + direction);
+  const worst = (color: string) =>
+    Math.min(...against.map((other) => contrast(color, other)));
+  return worst(nudged) > worst(light) ? nudged : light;
+}
+
+/**
+ * Shapes inside the logo keep their colour. The exception, on the dark schemes, is ink that reads against nothing
+ * around it (under 3:1 with every neighbour) and turned light reads against all of it. One ink shape that does read
+ * where it is (an outline, the dark side of a plate) means the logo draws with that darkness, so none is touched.
+ * Returns the rewritten tags by their position in the body.
+ */
+function lightenInk(art: Art, layers: Layer[]): Map<number, string> {
+  const lightened = new Map<number, string>();
+  for (const layer of layers) {
+    if (!layer.keepsColor) continue;
+    let around: string[] | undefined;
+    let reads = false;
+    const tag = layer.tag.replace(
+      PAINT,
+      (whole, head: string, value: string): string => {
+        if (
+          !parseHex(value) ||
+          contrast(value, DARK_BACKGROUND) >= INK_CONTRAST
+        )
+          return whole;
+        around ??= neighbours(art, layer);
+        if (around.length === 0) return whole;
+        if (around.some(readsOn(value))) {
+          reads = true;
+          return whole;
+        }
+        const light = [adjust(value, DARK_BACKGROUND, true), "#ffffff"].find(
+          (color) => around?.every(readsOn(color)),
+        );
+        return light ? `${head}${light}"` : whole;
+      },
+    );
+    if (reads) return new Map();
+    if (tag !== layer.tag) lightened.set(layer.at, tag);
   }
-  return dark ? "#ffffff" : "#000000";
+  return lightened;
 }
 
 export function recolor(art: Art, scheme: Scheme): Art {
@@ -110,14 +191,43 @@ export function recolor(art: Art, scheme: Scheme): Art {
 
   const dark = scheme !== "color-light";
   const background = dark ? DARK_BACKGROUND : LIGHT_BACKGROUND;
-  const paint = (s: string) =>
-    s.replace(
-      PAINT,
-      (_, head: string, value: string) =>
-        `${head}${adjust(value, background, dark)}"`,
-    );
+  const paint = (s: string, layer?: Layer) =>
+    s.replace(PAINT, (_, head: string, value: string) => {
+      const beside =
+        layer &&
+        ((light: string) => [
+          // The fill and the stroke of one shape touch each other, and are not among its neighbours.
+          ...Array.from(s.matchAll(PAINT), (m) => m[2] as string)
+            .flatMap((paint) => colorsOf(paint, art.defs))
+            .filter(parseHex),
+          // Rendering the shape alone is costly: only when the art has its ink beside a colour it could lose.
+          ...(besideInk(value).some(
+            (color) => readsOn(value)(color) && !readsOn(light)(color),
+          )
+            ? solidNeighbours(art, layer)
+            : []),
+        ]);
+      return `${head}${adjust(value, background, dark, beside)}"`;
+    });
   // Only what sits on the page is adjusted; a shape inside the logo keeps its own contrast.
   const { layers } = analyze(art);
+  const touching = new Map<string, string[]>();
+  // Every colour beside a pixel of `value` anywhere in the art: what a shape painted with it may have beside it.
+  const besideInk = (value: string) => {
+    let found = touching.get(value);
+    if (!found) {
+      const [r, g, b] = parseHex(value) ?? [];
+      const { pixels, width } = solid(art);
+      const inked = (p: number) =>
+        pixels[p * 4] === r &&
+        pixels[p * 4 + 1] === g &&
+        pixels[p * 4 + 2] === b &&
+        (pixels[p * 4 + 3] ?? 0) >= 250;
+      found = surroundings(pixels, width, inked, { share: 0 });
+      touching.set(value, found);
+    }
+    return found;
+  };
   const usedBy = (keepsColor: boolean, ref: string) =>
     layers.some(
       (layer) => layer.keepsColor === keepsColor && layer.tag.includes(ref),
@@ -135,10 +245,11 @@ export function recolor(art: Art, scheme: Scheme): Art {
     copies.set(ref, `url(#${copy})`);
     return gradient + adjusted.replace(` id="${id}"`, ` id="${copy}"`);
   });
+  const ink = dark ? lightenInk(art, layers) : new Map<number, string>();
   const body = mapLayers(art, (layer) =>
     layer.keepsColor
-      ? layer.tag
-      : paint(layer.tag).replace(
+      ? (ink.get(layer.at) ?? layer.tag)
+      : paint(layer.tag, layer).replace(
           /url\(#[^)]*\)/g,
           (ref) => copies.get(ref) ?? ref,
         ),

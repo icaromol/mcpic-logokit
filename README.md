@@ -49,7 +49,8 @@ SVG is the supported input. **PNG and JPEG are experimental.**
 - **Removed backgrounds:** every pixel of the background colour becomes transparent, including white inside the artwork. A dark frame around the image can be read as the background. Fading or busy backgrounds are refused.
 - **Refused in SVG:** live `<text>` (convert to outlines), masks, filters, images and patterns.
 - **Gradients:** colour PDFs are skipped.
-- **White and black:** inner shapes are cut out and traced again; check the warnings. With a label, `white`/`black` keep it and cut the content out; `-noplate` drops the label and keeps the content.
+- **White and black:** inner shapes are cut out and traced again; check the warnings. With a label, `white`/`black` keep it and cut the content out; `-noplate` drops the label and keeps the content. A see-through hole inside a shape that is cut (an eye in a mask) stays inked.
+- **Dark schemes:** colours under 3:1 on the dark page are lightened, and near-black ones turn light. When that light tone would stop reading against a colour beside the shape, as in an outline around white, the ink is lightened only as far as 3:1 on the dark page needs, if that gives the better worst contrast against those colours. Shapes inside the logo keep their colour, unless all the near-black ink in there is under 3:1 against everything around it: then it turns light too.
 
 ## Offline
 

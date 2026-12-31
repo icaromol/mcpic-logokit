@@ -1,4 +1,4 @@
-const SOLID_ALPHA = 128;
+export const SOLID_ALPHA = 128;
 /** Colour distance past which two neighbouring pixels belong to different regions. */
 const REGION_STEP = 60;
 /** A plate's silhouette (holes filled) must fill this much of its convex hull: a circle, box, shield or tag. */
@@ -26,7 +26,9 @@ export type Regions = {
 
 /**
  * Nesting of the colour regions of a rendered picture. `pixels` is RGBA as resvg renders it, premultiplied.
- * Depth 0 touches transparency or the canvas edge; crossing into a clearly different colour goes one deeper.
+ * Depth 0 touches the transparency around it or the canvas edge; crossing into a clearly different colour goes one
+ * deeper. A see-through hole that a single region encloses (an eye, a counter) is part of the drawing, not the
+ * outside: inside a plate it counts one level deeper than that region, so cutting the region leaves the hole inked.
  * A colour region is a plate when its silhouette (holes filled) is a simple solid shape, takes a relevant share of
  * the painted bounding box and encloses a meaningful but not overwhelming share of other-coloured content.
  * Islands (connected opaque pixels) without a plate are all depth 0.
@@ -105,18 +107,67 @@ export function findRegions(
     regions++;
   }
 
-  const queue = new Int32Array(size);
-  let tail = 0;
-  for (let p = 0; p < size; p++) if (core[p]) queue[tail++] = p;
-  for (let head = 0; head < tail; head++) {
-    const p = queue[head] as number;
-    around(p, FOUR, (q) => {
-      if (solid[q] && (label[q] ?? 0) < 0) {
-        label[q] = label[p] ?? -1;
-        queue[tail++] = q;
-      }
-    });
+  // The see-through that reaches the canvas edge: the page around the drawing, as opposed to its holes.
+  const page = new Uint8Array(size);
+  const open: number[] = [];
+  const reach = (p: number) => {
+    if (solid[p] || page[p]) return;
+    page[p] = 1;
+    open.push(p);
+  };
+  for (let x = 0; x < width; x++) {
+    reach(x);
+    reach(size - width + x);
   }
+  for (let p = 0; p < size; p += width) {
+    reach(p);
+    reach(p + width - 1);
+  }
+  for (const p of open) around(p, FOUR, reach);
+
+  // Where two shapes end on the edge of the same hole, the blend between them can be flat enough to pass for a
+  // region. Such a sliver never gets clear of the hole nor meets the page: the region beside it takes it. With none
+  // beside it, it stays a region.
+  const inner = new Uint8Array(regions);
+  for (let p = 0; p < size; p++) {
+    if (!core[p]) continue;
+    let clear = true;
+    let paged = false;
+    around(p, EIGHT, (q) => {
+      if (solid[q]) return;
+      clear = false;
+      if (page[q]) paged = true;
+    });
+    if (clear || paged) inner[label[p] ?? 0] = 1;
+  }
+  const flat = label.slice();
+
+  const queue = new Int32Array(size);
+  let head = 0;
+  let tail = 0;
+  const spread = () => {
+    for (; head < tail; head++) {
+      const p = queue[head] as number;
+      around(p, FOUR, (q) => {
+        if (solid[q] && (label[q] ?? 0) < 0) {
+          label[q] = label[p] ?? -1;
+          queue[tail++] = q;
+        }
+      });
+    }
+  };
+  for (let p = 0; p < size; p++) {
+    if (!core[p]) continue;
+    if (inner[label[p] ?? 0]) queue[tail++] = p;
+    else label[p] = -1;
+  }
+  spread();
+  for (let p = 0; p < size; p++) {
+    if (!core[p] || (label[p] ?? 0) >= 0) continue;
+    label[p] = flat[p] ?? -1;
+    queue[tail++] = p;
+  }
+  spread();
 
   const island = new Int32Array(size).fill(-1);
   const islandSize: number[] = [];
@@ -140,6 +191,37 @@ export function findRegions(
     islandSize.push(count);
   }
 
+  // Per transparent pixel: the only region around its hole, or -1 (open to the canvas edge, or between regions).
+  const hole = new Int32Array(size).fill(-1);
+  const seen = new Uint8Array(size);
+  const counters: number[][] = [];
+  for (let seed = 0; seed < size; seed++) {
+    if (solid[seed] || seen[seed]) continue;
+    seen[seed] = 1;
+    let owner = -1;
+    let enclosed = true;
+    const members = [seed];
+    for (const p of members) {
+      const x = p % width;
+      if (x === 0 || x === width - 1 || p < width || p >= size - width) {
+        enclosed = false;
+      }
+      around(p, FOUR, (q) => {
+        if (solid[q]) {
+          const a = label[q] ?? -1;
+          if (owner >= 0 && a !== owner) enclosed = false;
+          owner = a;
+        } else if (!seen[q]) {
+          seen[q] = 1;
+          members.push(q);
+        }
+      });
+    }
+    if (!enclosed || owner < 0) continue;
+    for (const p of members) hole[p] = owner;
+    counters.push(members);
+  }
+
   const outside = new Uint8Array(regions);
   const next: number[][] = Array.from({ length: regions }, () => []);
   const linked = new Set<number>();
@@ -158,7 +240,7 @@ export function findRegions(
       outside[a] = 1;
     }
     around(p, FOUR, (q) => {
-      if (!solid[q]) outside[a] = 1;
+      if (!solid[q] && hole[q] !== a) outside[a] = 1;
     });
     for (const q of [
       x + 1 < width ? p + 1 : -1,
@@ -296,6 +378,17 @@ export function findRegions(
   for (let p = 0; p < size; p++) {
     const id = island[p] ?? -1;
     if (id < 0 || !plated[id]) depth[p] = 0;
+  }
+  for (const members of counters) {
+    let beside = -1;
+    for (const p of members) {
+      around(p, FOUR, (q) => {
+        if (solid[q]) beside = q;
+      });
+      if (beside >= 0) break;
+    }
+    const level = depth[beside] ?? 0;
+    if (level > 0) for (const p of members) depth[p] = Math.min(255, level + 1);
   }
   return { depth, plate };
 }
