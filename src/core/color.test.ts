@@ -197,3 +197,16 @@ test.each([
       expect(contrast(out, stop)).toBeGreaterThanOrEqual(3);
   },
 );
+
+// Neither tone reaches 3:1 against both stops: the one with the better worst contrast wins.
+test.each([
+  ["#999999", "#3955cb"],
+  ["#7c7c7c", "#b2bdeb"],
+])("a dark outline on a white to %s gradient turns %s", (stop, expected) => {
+  const input = loadArt(
+    `<svg ${NS} viewBox="0 0 100 100"><defs><linearGradient id="g"><stop stop-color="#ffffff"/><stop offset="1" stop-color="${stop}"/></linearGradient></defs><path d="M12 12H88V88H12Z" fill="url(#g)" stroke="#141f4d" stroke-width="4"/></svg>`,
+    "t-",
+  );
+  const { body } = recolor(input, "color-dark");
+  expect(body).toContain(`stroke="${expected}"`);
+});

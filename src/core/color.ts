@@ -123,11 +123,14 @@ function adjust(
     return from(l + direction);
   // Mirrored lightness keeps ink light on a dark page, and apart from the colours that only needed a nudge.
   const light = from(1 - l);
-  // An outline around white must still read against it: then the nudge, if it does better.
+  // An outline around white must still read against it. If light does not read against all of those, the tone
+  // with the better worst contrast against them wins.
   const against = beside?.(light).filter(readsOn(value)) ?? [];
   if (against.every(readsOn(light))) return light;
   const nudged = from(l + direction);
-  return against.every(readsOn(nudged)) ? nudged : light;
+  const worst = (color: string) =>
+    Math.min(...against.map((other) => contrast(color, other)));
+  return worst(nudged) > worst(light) ? nudged : light;
 }
 
 /**
