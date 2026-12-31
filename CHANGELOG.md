@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/icaromol/mcpic-logokit/compare/v0.4.1...v0.4.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* correct mask detail variants for eyes and dark shapes ([#13](https://github.com/icaromol/mcpic-logokit/issues/13)) ([aa5f8f5](https://github.com/icaromol/mcpic-logokit/commit/aa5f8f5ea551c1376fc6c50d9768d434201a5ef7))
+
 ## [0.4.1](https://github.com/icaromol/mcpic-logokit/compare/v0.4.0...v0.4.1) (2026-12-30)
 
 
