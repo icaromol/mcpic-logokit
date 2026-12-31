@@ -179,3 +179,21 @@ test.each(["", ' id="g-page"'])(
     expect(pixels[(47 * width + 87) * 4 + 3]).toBe(255);
   },
 );
+
+test.each([
+  ["fill", "stroke"],
+  ["stroke", "fill"],
+])(
+  "a dark %2$s stays readable against the gradient %1$s of the same shape",
+  (gradient, ink) => {
+    const input = loadArt(
+      `<svg ${NS} viewBox="0 0 100 100"><defs><linearGradient id="g"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#ffd400"/></linearGradient></defs><path d="M12 12H88V88H12Z" ${gradient}="url(#g)" ${ink}="#141f4d" stroke-width="4"/></svg>`,
+      "t-",
+    );
+    const { body } = recolor(input, "color-dark");
+    const out = new RegExp(` ${ink}="(#[0-9a-f]{6})"`).exec(body)?.[1] ?? "";
+    expect(contrast(out, DARK_BACKGROUND)).toBeGreaterThanOrEqual(3);
+    for (const stop of ["#ffffff", "#ffd400"])
+      expect(contrast(out, stop)).toBeGreaterThanOrEqual(3);
+  },
+);

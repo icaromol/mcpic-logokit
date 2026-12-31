@@ -89,6 +89,16 @@ function fromHsl([h, s, l]: Rgb): Rgb {
 const readsOn = (color: string) => (other: string) =>
   contrast(color, other) >= MIN_CONTRAST;
 
+/** The colours a `fill` or `stroke` value puts on screen: its own, or the stops of the gradient it points at. */
+function colorsOf(value: string, defs: string): string[] {
+  const id = /^url\(#([^)]*)\)$/.exec(value)?.[1];
+  if (!id) return [value];
+  const gradient = defs
+    .match(GRADIENT)
+    ?.find((tag) => / id="([^"]*)"/.exec(tag)?.[1] === id);
+  return Array.from(gradient?.matchAll(PAINT) ?? [], (m) => m[2] as string);
+}
+
 /** `beside` gives the colours that may touch the shape, given the light colour its ink would turn into. */
 function adjust(
   value: string,
@@ -184,9 +194,9 @@ export function recolor(art: Art, scheme: Scheme): Art {
         layer &&
         ((light: string) => [
           // The fill and the stroke of one shape touch each other, and are not among its neighbours.
-          ...Array.from(s.matchAll(PAINT), (m) => m[2] as string).filter(
-            parseHex,
-          ),
+          ...Array.from(s.matchAll(PAINT), (m) => m[2] as string)
+            .flatMap((paint) => colorsOf(paint, art.defs))
+            .filter(parseHex),
           // Rendering the shape alone is costly: only when the art has its ink beside a colour it could lose.
           ...(besideInk(value).some(
             (color) => readsOn(value)(color) && !readsOn(light)(color),
