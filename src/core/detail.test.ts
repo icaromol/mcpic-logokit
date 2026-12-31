@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { Resvg } from "@resvg/resvg-wasm";
 import { beforeAll, expect, test } from "vitest";
 import { loadCodecs } from "../mcp/codecs.ts";
@@ -120,4 +121,72 @@ test("dark ink that reads somewhere on the logo is left alone everywhere", () =>
     path(rect(30, 28, 40, 14), NAVY) +
     path(rect(40, 66, 20, 8), NAVY);
   expect(paints(panel, "color-dark")).toEqual([BLUE, "#ffffff", NAVY, NAVY]);
+});
+
+test.each(["color-dark", "color-on-dark"] as const)(
+  "%s keeps a dark outline apart from its white centre and from the page",
+  (scheme) => {
+    const [outline, centre] = paints(
+      path(rect(10, 10, 80, 80), NAVY) + path(rect(12, 12, 76, 76), "#ffffff"),
+      scheme,
+    ) as [string, string];
+    expect(centre).toBe("#ffffff");
+    expect(contrast(outline, centre)).toBeGreaterThanOrEqual(3);
+    expect(contrast(outline, DARK_BACKGROUND)).toBeGreaterThanOrEqual(3);
+  },
+);
+
+// Insets that are not on a pixel boundary leave mixed pixels along the edge.
+test.each(["#ffffff", "#ffd400"])(
+  "color-dark keeps a dark outline apart from a %s centre at any inset",
+  (color) => {
+    for (const inset of [10.1, 10.3, 10.5, 10.9, 12, 13.5, 14, 14.1, 14.2]) {
+      const size = 100 - 2 * inset;
+      const [outline] = paints(
+        path(rect(10, 10, 80, 80), NAVY) +
+          path(rect(inset, inset, size, size), color),
+        "color-dark",
+      ) as [string];
+      expect(contrast(outline, color), `${inset}`).toBeGreaterThanOrEqual(3);
+      expect(
+        contrast(outline, DARK_BACKGROUND),
+        `${inset}`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  },
+);
+
+test.each([1, 2, 3, 4])(
+  "color-dark keeps a %i wide dark stroke apart from the white fill of its own shape",
+  (width) => {
+    const { body } = recolor(
+      art(
+        `<path fill="#ffffff" stroke="${NAVY}" stroke-width="${width}" d="${rect(12, 12, 76, 76)}"/>`,
+      ),
+      "color-dark",
+    );
+    const stroke = / stroke="([^"]+)"/.exec(body)?.[1] as string;
+    expect(contrast(stroke, "#ffffff")).toBeGreaterThanOrEqual(3);
+    expect(contrast(stroke, DARK_BACKGROUND)).toBeGreaterThanOrEqual(3);
+  },
+);
+
+// Its own process, for the heap limit: a list of pixels per layer grows with every plate that overlaps another.
+test("many overlapping plates of one colour fit in 256 MB of heap", () => {
+  const script = `
+    const { loadCodecs } = await import("./src/mcp/codecs.ts");
+    const { recolor } = await import("./src/core/color.ts");
+    const { loadArt } = await import("./src/core/load.ts");
+    await loadCodecs();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+      + '<path fill="${BLUE}" d="${rect(10, 10, 80, 80)}"/>'.repeat(200)
+      + '<path fill="${NAVY}" d="${rect(35, 35, 30, 30)}"/></svg>';
+    recolor(loadArt(svg, "t-"), "color-dark");
+  `;
+  execFileSync(process.execPath, [
+    "--max-old-space-size=256",
+    "--input-type=module",
+    "--eval",
+    script,
+  ]);
 });

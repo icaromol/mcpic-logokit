@@ -11,10 +11,12 @@ export type Layer = {
   /** The `<path>` tag inside `art.body`. */
   tag: string;
   at: number;
+  /** The `<g>` tags around it. */
+  open: string[];
   /** On a plate, or the plate itself: its colour is what makes the logo readable. */
   keepsColor: boolean;
-  /** Pixels where a shape that keeps its colour is what shows, not covered by later shapes. */
-  shows: number[];
+  /** `neighbours`, when `analyze` already had the shape rendered alone. */
+  around: string[] | undefined;
 };
 
 export type Analysis = {
@@ -47,7 +49,8 @@ function shapes(body: string): Shape[] {
   return found;
 }
 
-function render(art: Art, body: string) {
+/** `crisp` turns antialias off, so every pixel has the colour of a shape and none a mix along an edge. */
+function render(art: Art, body: string, crisp = false) {
   const defs = art.defs ? `<defs>${art.defs}</defs>` : "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${art.width} ${art.height}">${defs}${body}</svg>`;
   const resvg = new Resvg(svg, {
@@ -55,6 +58,8 @@ function render(art: Art, body: string) {
       mode: art.width >= art.height ? "width" : "height",
       value: ANALYSIS_SIZE,
     },
+    // 0 is `optimizeSpeed`, 2 the default `geometricPrecision`.
+    shapeRendering: crisp ? 0 : 2,
   });
   const image = resvg.render();
   const { pixels, width, height } = image;
@@ -73,32 +78,29 @@ export function analyze(art: Art): Analysis {
   const { depth, plate } = findRegions(pixels, width, height);
   const carries = depth.some((level) => level % 2 === 1);
   const layers = shapes(art.body).map((shape): Layer => {
-    const hidden = {
-      tag: shape.tag,
-      at: shape.at,
-      keepsColor: false,
-      shows: [],
-    };
-    if (!carries) return hidden;
+    const layer = { ...shape, keepsColor: false, around: undefined };
+    if (!carries) return layer;
     const alone = render(art, wrap(shape)).pixels;
     let area = 0;
     let carried = 0;
-    const shows: number[] = [];
+    let first = plate.length;
+    let last = 0;
     for (let p = 0; p < plate.length; p++) {
       if ((alone[p * 4 + 3] ?? 0) < 128) continue;
+      first = Math.min(first, p);
+      last = p;
       area++;
       carried += plate[p] ?? 0;
-      const i = p * 4;
-      if (
-        (alone[i + 3] ?? 0) >= 250 &&
-        pixels[i] === alone[i] &&
-        pixels[i + 1] === alone[i + 1] &&
-        pixels[i + 2] === alone[i + 2]
-      )
-        shows.push(p);
     }
-    const keepsColor = area > 0 && carried / area > PLATE_MAJORITY;
-    return keepsColor ? { ...hidden, keepsColor, shows } : hidden;
+    return {
+      ...layer,
+      keepsColor: area > 0 && carried / area > PLATE_MAJORITY,
+      // Kept as colours, not as pixels: a list per layer does not fit in memory when shapes overlap.
+      around: surroundings(pixels, width, showing(alone, pixels), {
+        first,
+        last,
+      }),
+    };
   });
 
   const analysis = { layers, pixels, width, height, depth, plate };
@@ -109,24 +111,36 @@ export function analyze(art: Art): Analysis {
 /** Least share of a shape's border that a colour must take to count as one of its neighbours. */
 const NEIGHBOUR_SHARE = 0.05;
 
-/** The colours painted right around what shows of a layer's shape, as hex. */
-export function neighbours(art: Art, layer: Layer): string[] {
-  const { pixels, width } = analyze(art);
+/** The colours painted right around the pixels where `shows` is true, as hex, each with at least `share` of them. */
+export function surroundings(
+  pixels: Uint8Array,
+  width: number,
+  shows: (p: number) => boolean,
+  {
+    share = NEIGHBOUR_SHARE,
+    first = 0,
+    last = pixels.length / 4 - 1,
+  }: { share?: number; first?: number; last?: number } = {},
+): string[] {
   const size = pixels.length / 4;
-  // 1: the shape shows here. 2: already counted.
+  // 1: inside. 2: already counted.
   const seen = new Uint8Array(size);
-  for (const p of layer.shows) seen[p] = 1;
-  const counts = new Map<string, number>();
+  for (let p = first; p <= last; p++) if (shows(p)) seen[p] = 1;
+  const counts = new Map<number, number>();
   let total = 0;
   const count = (p: number) => {
     if (p < 0 || p >= size || seen[p] || (pixels[p * 4 + 3] ?? 0) < 250) return;
     seen[p] = 2;
-    const hex = `#${[0, 1, 2].map((c) => (pixels[p * 4 + c] ?? 0).toString(16).padStart(2, "0")).join("")}`;
-    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+    const color =
+      ((pixels[p * 4] ?? 0) << 16) |
+      ((pixels[p * 4 + 1] ?? 0) << 8) |
+      (pixels[p * 4 + 2] ?? 0);
+    counts.set(color, (counts.get(color) ?? 0) + 1);
     total++;
   };
   // Two pixels out, past the blend of the edge.
-  for (const p of layer.shows) {
+  for (let p = first; p <= last; p++) {
+    if (seen[p] !== 1) continue;
     const x = p % width;
     if (x > 1) count(p - 2);
     if (x < width - 2) count(p + 2);
@@ -134,8 +148,48 @@ export function neighbours(art: Art, layer: Layer): string[] {
     count(p + 2 * width);
   }
   return [...counts]
-    .filter(([, count]) => count >= total * NEIGHBOUR_SHARE)
-    .map(([hex]) => hex);
+    .filter(([, count]) => count >= total * share)
+    .map(([color]) => `#${color.toString(16).padStart(6, "0")}`);
+}
+
+/** Where a shape rendered `alone` is what shows, not covered by later shapes. */
+const showing = (alone: Uint8Array, pixels: Uint8Array) => (p: number) => {
+  const i = p * 4;
+  return (
+    (alone[i + 3] ?? 0) >= 250 &&
+    pixels[i] === alone[i] &&
+    pixels[i + 1] === alone[i + 1] &&
+    pixels[i + 2] === alone[i + 2]
+  );
+};
+
+/** The colours painted right around what shows of a layer's shape, as hex. */
+export function neighbours(art: Art, layer: Layer): string[] {
+  const { pixels, width } = analyze(art);
+  layer.around ??= surroundings(
+    pixels,
+    width,
+    showing(render(art, wrap(layer)).pixels, pixels),
+  );
+  return layer.around;
+}
+
+type Image = Pick<Analysis, "pixels" | "width" | "height">;
+
+const solids = new WeakMap<Art, Image>();
+
+/** The whole art without antialias. */
+export function solid(art: Art): Image {
+  const known = solids.get(art) ?? render(art, art.body, true);
+  solids.set(art, known);
+  return known;
+}
+
+/** `neighbours` without antialias: no mixed pixel passes for a colour, and a hairline still has pixels of its own. */
+export function solidNeighbours(art: Art, layer: Layer): string[] {
+  const { pixels, width } = solid(art);
+  const alone = render(art, wrap(layer), true).pixels;
+  return surroundings(pixels, width, showing(alone, pixels));
 }
 
 /** Rewrites each `<path>` tag of the body. */
